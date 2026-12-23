@@ -5,7 +5,8 @@
 
 import Foundation
 
-/// Decides whether an FSEvents event path concerns one folder inside a larger watched tree.
+/// Decides whether an FSEvents event path concerns the part of a larger watched tree we care about:
+/// one folder inside it, or only its topmost levels.
 ///
 /// FSEvents can only watch a folder and everything beneath it. When the folder we care about does
 /// not exist yet, the watch has to sit on an ancestor that does, and that ancestor may be far busier
@@ -22,10 +23,21 @@ struct FolderEventPathFilter: Sendable, Equatable {
     /// One way of spelling the watched root, paired with the relevant folder spelled the same way.
     private struct Spelling: Sendable, Equatable {
         let root: String
-        let relevantFolder: String
+        /// `nil` when relevance is decided by depth instead.
+        let relevantFolder: String?
     }
 
     private let spellings: [Spelling]
+    /// How many levels below the root still count when there is no relevant folder.
+    private let maximumDepth: Int
+
+    /// Keeps events about the watched root and the folders up to `maximumDepth` levels below it, and
+    /// drops everything deeper. FSEvents names the folder whose contents changed, so a depth of 1
+    /// covers entries of the root coming and going, and files directly inside those entries.
+    init(watchedRoot: URL, maximumDepth: Int) {
+        spellings = Self.rootSpellings(of: watchedRoot).map { Spelling(root: $0, relevantFolder: nil) }
+        self.maximumDepth = maximumDepth
+    }
 
     /// - Returns: `nil` when `relevantFolder` is not strictly inside `watchedRoot`; such a filter
     ///   could only drop events the watch exists for, or would filter nothing at all.
@@ -42,16 +54,9 @@ struct FolderEventPathFilter: Sendable, Equatable {
 
         let relativePath = String(relevant.dropFirst(root.count))
 
-        // FSEvents reports resolved paths, so a root reached through a symlink (`/var/folders/…` is
-        // really `/private/var/folders/…`) arrives spelled differently from how it was given. Only
-        // the root needs resolving: it exists while it is watched, and the relevant folder may not.
-        // `URL.resolvingSymlinksInPath()` strips `/private` again, hence `realpath`.
-        var roots = [root]
-        if let resolved = Self.realPath(of: root), resolved != root {
-            roots.append(resolved)
-        }
-
-        spellings = roots.map { Spelling(root: $0, relevantFolder: $0 + relativePath) }
+        // Only the root needs resolving: it exists while it is watched, and the relevant folder may not.
+        spellings = Self.rootSpellings(of: watchedRoot).map { Spelling(root: $0, relevantFolder: $0 + relativePath) }
+        maximumDepth = 0
     }
 
     func isRelevant(eventPath: String) -> Bool {
@@ -61,14 +66,29 @@ struct FolderEventPathFilter: Sendable, Equatable {
             // Not under any known spelling of the root: forward rather than risk missing a change.
             return true
         }
+        guard let relevantFolder = spelling.relevantFolder else {
+            return path.dropFirst(spelling.root.count).split(separator: "/").count <= maximumDepth
+        }
 
-        let relevantFolder = spelling.relevantFolder
         return path == relevantFolder
             || path.hasPrefix(Self.directoryPrefix(relevantFolder))
             || relevantFolder.hasPrefix(Self.directoryPrefix(path))
     }
 
     // MARK: - Path helpers
+
+    /// The root as given and, where that differs, as FSEvents reports it: resolved, so a root reached
+    /// through a symlink (`/var/folders/…` is really `/private/var/folders/…`) arrives spelled
+    /// differently. `URL.resolvingSymlinksInPath()` strips `/private` again, hence `realpath`.
+    private static func rootSpellings(of watchedRoot: URL) -> [String] {
+        let root = normalized(watchedRoot.path)
+
+        guard let resolved = realPath(of: root), resolved != root else {
+            return [root]
+        }
+
+        return [root, resolved]
+    }
 
     /// FSEvents reports directory paths with a trailing slash, the root without one.
     private static func normalized(_ path: String) -> String {

@@ -56,6 +56,19 @@ struct FolderEventPathFilterTests {
         #expect(try !makeFilter().isRelevant(eventPath: eventPath))
     }
 
+    /// What the device list watch needs: simulators coming and going, and their `device.plist`.
+    @Test("With a maximum depth, only the root and the folders directly inside it pass")
+    func maximumDepthDropsDeeperPaths() {
+        let filter = FolderEventPathFilter(watchedRoot: URL(fileURLWithPath: "/Devices", isDirectory: true), maximumDepth: 1)
+
+        #expect(filter.isRelevant(eventPath: "/Devices"))
+        #expect(filter.isRelevant(eventPath: "/Devices/"))
+        #expect(filter.isRelevant(eventPath: "/Devices/ABC/"))
+        #expect(!filter.isRelevant(eventPath: "/Devices/ABC/data/"))
+        #expect(!filter.isRelevant(eventPath: "/Devices/ABC/data/Library/Caches/"))
+        #expect(filter.isRelevant(eventPath: "/Elsewhere/ABC/data/"))
+    }
+
     @Test("A path that cannot be related to the root is forwarded rather than dropped")
     func unrelatablePathsAreForwarded() throws {
         let filter = try makeFilter()

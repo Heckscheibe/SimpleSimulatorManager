@@ -17,7 +17,8 @@ import os
 @MainActor
 public protocol DeviceAppMonitoring: AnyObject {}
 
-/// Service that monitors simulator app changes and integrates with DeviceManager.
+/// Service that monitors simulator app changes, and simulators coming, going and changing state, and
+/// integrates with DeviceManager.
 /// All monitor callbacks are delivered on the main queue, so the whole service is main-actor-isolated.
 @MainActor
 public class DeviceAppMonitoringService: ObservableObject, DeviceAppMonitoring {
@@ -34,12 +35,21 @@ public class DeviceAppMonitoringService: ObservableObject, DeviceAppMonitoring {
     private let deviceManager: DeviceManaging
     private var monitoredDevices: [String: MonitoredDevice] = [:] // UDID -> Monitor
     private var devicesSubscription: AnyCancellable?
+    private var deviceListMonitor: FolderMonitor?
+    private var deviceListSubscription: AnyCancellable?
 
     // MARK: - Initialization
 
-    public init(deviceManager: DeviceManaging) {
+    /// - Parameter devicesDirectoryURL: The directory `deviceManager` loads its devices from.
+    public init(
+        deviceManager: DeviceManaging,
+        devicesDirectoryURL: URL? = SimulatorPaths.coreSimulatorDevicesDirectoryURL()
+    ) {
         self.deviceManager = deviceManager
         setupDeviceMonitoring()
+        if let devicesDirectoryURL {
+            setupDeviceListMonitoring(at: devicesDirectoryURL)
+        }
     }
 
     // MARK: - Change Detection
@@ -110,6 +120,33 @@ public class DeviceAppMonitoringService: ObservableObject, DeviceAppMonitoring {
             .sink { [weak self] devices in
                 self?.updateMonitorsForDevices(devices)
             }
+    }
+
+    /// Follows simulators created, deleted or changed by Xcode or `simctl`.
+    ///
+    /// A simulator is a folder in the devices directory, and its state is the `device.plist` directly
+    /// inside it, so only events that high up matter. Everything deeper is the simulators' own
+    /// activity, which a booted one produces constantly.
+    private func setupDeviceListMonitoring(at devicesDirectoryURL: URL) {
+        let monitor = FolderMonitor(url: devicesDirectoryURL,
+                                    latency: 0.1,
+                                    eventFilter: FolderEventPathFilter(watchedRoot: devicesDirectoryURL, maximumDepth: 1))
+
+        // Creating or booting a simulator writes several times in a row; one refresh covers them.
+        deviceListSubscription = monitor.folderDidChange
+            .debounce(for: 1.0, scheduler: DispatchQueue.main)
+            .sink { [weak self] in
+                Task { @MainActor in
+                    await self?.deviceManager.refreshDeviceList()
+                }
+            }
+
+        do {
+            try monitor.startMonitoring()
+            deviceListMonitor = monitor
+        } catch {
+            os_log("Failed to start monitoring the device list: %@", String(describing: error))
+        }
     }
 
     private func updateMonitorsForDevices(_ devices: [Device]) {

@@ -33,6 +33,11 @@ public protocol DeviceManaging: AnyObject, Sendable {
     /// list here, whoever asked for the refresh.
     @discardableResult
     func refreshDevice(_ device: Device) async -> Device?
+    /// Picks up simulators that were created, deleted or changed (renamed, booted, shut down)
+    /// outside the app. Only device metadata is read again: devices that did not change stay the
+    /// published instances, apps are scanned for new devices only, and nothing is published when
+    /// nothing changed. Recent apps follow the devices that came and went.
+    func refreshDeviceList() async
     func getDevice(withUdid udid: String) -> Device?
     func updateRecentApps(_ changes: [AppChange])
     /// Whether UI test runner apps are left out of the recent-apps list. They are dropped before
@@ -164,6 +169,24 @@ public class DeviceManager: ObservableObject, DeviceManaging, @unchecked Sendabl
 
         return didApply ? refreshedDevice : nil
     }
+
+    public func refreshDeviceList() async {
+        let knownUDIDs = await MainActor.run { Set(devicesPublisher.value.map(\.udid)) }
+
+        let listedDevices: [Device]? = await withCheckedContinuation { continuation in
+            refreshQueue.async { [weak self] in
+                continuation.resume(returning: self?.loadDeviceList(scanningAppsUnlessIn: knownUDIDs))
+            }
+        }
+
+        guard let listedDevices else {
+            return
+        }
+
+        await MainActor.run {
+            publishDeviceList(listedDevices, scannedUnlessIn: knownUDIDs)
+        }
+    }
     
     public func getDevice(withUdid udid: String) -> Device? {
         return devicesPublisher.value.first { $0.udid == udid }
@@ -270,6 +293,79 @@ private extension DeviceManager {
                 // Last, so a subscriber that hides a loading state sees the devices already there.
                 isLoadingInitialDevicesPublisher.value = false
             }
+        }
+    }
+
+    /// Every device's metadata, plus the apps of those not in `knownUDIDs`. Runs on `refreshQueue`.
+    func loadDeviceList(scanningAppsUnlessIn knownUDIDs: Set<String>) -> [Device]? {
+        guard deviceLoader.devicesDirectoryURL != nil else {
+            return nil
+        }
+
+        return deviceLoader.loadDeviceList().map { device in
+            guard !knownUDIDs.contains(device.udid) else {
+                return device
+            }
+
+            return deviceLoader.loadDevice(withUdid: device.udid, existingURL: device.url) ?? device
+        }
+    }
+
+    /// Merges freshly listed devices into the published ones. Must run on the main queue.
+    func publishDeviceList(_ listedDevices: [Device], scannedUnlessIn knownUDIDs: Set<String>) {
+        let publishedDevices = devicesPublisher.value
+        let publishedByUDID = Dictionary(publishedDevices.map { ($0.udid, $0) }, uniquingKeysWith: { first, _ in first })
+        var changes: [AppChange] = []
+        var updatedByUDID: [String: Device] = [:]
+
+        let devices = listedDevices.compactMap { listed -> Device? in
+            guard let published = publishedByUDID[listed.udid] else {
+                // Known when the listing started but gone by now: a reload dropped it meanwhile, and
+                // its apps were not scanned here, so leave it to the next refresh.
+                guard !knownUDIDs.contains(listed.udid) else {
+                    return nil
+                }
+
+                changes += DeviceAppMonitoringService.computeAppChanges(previousApps: [],
+                                                                        currentApps: listed.apps,
+                                                                        device: listed)
+                return listed
+            }
+            guard !published.hasSameMetadata(as: listed) else {
+                return published
+            }
+
+            listed.apps = published.apps
+            listed.appGroups = published.appGroups
+            updatedByUDID[listed.udid] = listed
+            return listed
+        }
+
+        let listedUDIDs = Set(devices.map(\.udid))
+        for device in publishedDevices where !listedUDIDs.contains(device.udid) {
+            changes += DeviceAppMonitoringService.computeAppChanges(previousApps: device.apps,
+                                                                    currentApps: [],
+                                                                    device: device)
+        }
+
+        // By identity and ignoring order, which directory enumeration does not guarantee.
+        guard Set(devices.map(ObjectIdentifier.init)) != Set(publishedDevices.map(ObjectIdentifier.init)) else {
+            return
+        }
+
+        devicesPublisher.value = devices
+
+        // A recent app names its simulator, so entries follow a renamed one.
+        if retainedRecentApps.contains(where: { updatedByUDID[$0.device.udid] != nil }) {
+            retainedRecentApps = retainedRecentApps.map { change in
+                updatedByUDID[change.device.udid].map(change.movingToDevice) ?? change
+            }
+            if changes.isEmpty {
+                publishRecentApps()
+            }
+        }
+        if !changes.isEmpty {
+            updateRecentApps(changes)
         }
     }
 

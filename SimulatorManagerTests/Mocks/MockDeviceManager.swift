@@ -137,6 +137,8 @@ class MockDeviceManager: DeviceManaging {
         return nil
     }
     
+    func refreshDeviceList() {}
+
     func getDevice(withUdid udid: String) -> Device? {
         getDeviceCalled = true
         lastQueriedUdid = udid
