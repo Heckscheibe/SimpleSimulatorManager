@@ -18,9 +18,9 @@ enum SnapshotComparison {
         newContainerURL: URL?,
         kind: SnapshotContainerKind,
         scope: SnapshotScope
-    ) -> SnapshotContainerDiff {
-        let oldSizes = sizes(of: oldContainerURL, scope: scope)
-        let newSizes = sizes(of: newContainerURL, scope: scope)
+    ) throws -> SnapshotContainerDiff {
+        let oldSizes = try sizes(of: oldContainerURL, scope: scope)
+        let newSizes = try sizes(of: newContainerURL, scope: scope)
 
         var fileChanges: [SnapshotFileChange] = []
         var defaultsChanges: [SnapshotDefaultsChange] = []
@@ -59,12 +59,12 @@ enum SnapshotComparison {
         return SnapshotContainerDiff(kind: kind, fileChanges: fileChanges, defaultsChanges: defaultsChanges)
     }
 
-    private static func sizes(of containerURL: URL?, scope: SnapshotScope) -> [String: Int64] {
+    private static func sizes(of containerURL: URL?, scope: SnapshotScope) throws -> [String: Int64] {
         guard let containerURL, FileManager.default.directoryExistsAtURL(containerURL) else {
             return [:]
         }
 
-        return SnapshotContainerFiles.fileSizesByRelativePath(in: containerURL, scope: scope)
+        return try SnapshotContainerFiles.fileSizesByRelativePath(in: containerURL, scope: scope)
     }
 
     /// Same size is not the same content, and a different modification date is not a change: a

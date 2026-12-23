@@ -130,10 +130,10 @@ struct ContainerFixtureDirectory {
 
     /// Every file in the fixture, relative to its root, so a test can assert on the whole tree
     /// rather than on the handful of paths it happened to think of.
-    func relativeFilePaths() -> Set<String> {
+    func relativeFilePaths() throws -> Set<String> {
         var paths: Set<String> = []
 
-        SnapshotContainerFiles.enumerateContainer(at: url, scope: .everything(includeCaches: true)) { _, relativePath, entry in
+        try SnapshotContainerFiles.enumerateContainer(at: url, scope: .everything(includeCaches: true)) { _, relativePath, entry in
             if entry.isFile {
                 paths.insert(relativePath)
             }

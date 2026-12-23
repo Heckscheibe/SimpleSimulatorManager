@@ -443,7 +443,7 @@ private extension AppSnapshotService {
         }
 
         if scope.contents != .everything,
-           containerURLs.allSatisfy({ SnapshotContainerFiles.fileSizesByRelativePath(in: $0, scope: scope).isEmpty }) {
+           try containerURLs.allSatisfy({ try SnapshotContainerFiles.fileSizesByRelativePath(in: $0, scope: scope).isEmpty }) {
             throw AppSnapshotError.nothingInContents(scope.contents)
         }
     }
@@ -479,7 +479,7 @@ private extension AppSnapshotService {
         // Listed here, after any terminate, and never reused from ``checkCapturable(_:scope:)``:
         // stopping the app changes the very files being captured — a SQLite `-wal` or `-shm`
         // appearing or going, Realm's auxiliary files.
-        let listings = sources.map { SnapshotContainerFiles.listContainer(at: $0.url, scope: scope) }
+        let listings = try sources.map { try SnapshotContainerFiles.listContainer(at: $0.url, scope: scope) }
         let totalByteCount = listings.reduce(Int64(0)) { $0 + $1.fileByteCount }
 
         let containers = try zip(sources, listings).map { source, listing in
@@ -667,11 +667,11 @@ private extension AppSnapshotService {
         let kinds = Set(oldContainers.keys).union(newContainers.keys).sorted { $0.displayName < $1.displayName }
 
         return try await Self.workQueue.perform {
-            kinds.map { kind in
-                SnapshotComparison.compare(oldContainerURL: oldContainers[kind],
-                                           newContainerURL: newContainers[kind],
-                                           kind: kind,
-                                           scope: scope)
+            try kinds.map { kind in
+                try SnapshotComparison.compare(oldContainerURL: oldContainers[kind],
+                                               newContainerURL: newContainers[kind],
+                                               kind: kind,
+                                               scope: scope)
             }
         }
     }
