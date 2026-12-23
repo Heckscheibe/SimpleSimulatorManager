@@ -120,7 +120,7 @@ private extension SimulatorTool {
         case .listDevices:
             "Lists the local Apple simulators (iOS, iPadOS, watchOS, tvOS, visionOS) with UDID, name, platform, OS version, state, last boot date and device folder. Optionally filtered by platform or state."
         case .listApps:
-            "Lists the apps installed on one simulator: bundle identifier, name, iOS or watchOS, when its content last changed and the UserDefaults domains it wrote."
+            "Lists the apps installed on one simulator: bundle identifier, name, kind (iOS, watchOS or tvOS), when its content last changed and the UserDefaults domains it wrote."
         case .findApp:
             "Finds every simulator that has the app with the given bundle identifier installed."
         case .getAppContainers:

@@ -12,6 +12,7 @@ public struct DeviceFixtureDirectory {
         public static let iPhone = "com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro"
         public static let iPad = "com.apple.CoreSimulator.SimDeviceType.iPad-Air-11-inch-M3"
         public static let watch = "com.apple.CoreSimulator.SimDeviceType.Apple-Watch-Series-10-46mm"
+        public static let appleTV = "com.apple.CoreSimulator.SimDeviceType.Apple-TV-4K-3rd-generation-4K"
     }
 
     /// Paths of an installed app, for asserting what loading reports.

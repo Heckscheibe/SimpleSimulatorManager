@@ -90,6 +90,11 @@ struct DTOEncodingTests {
                                            appPackageURL: nil,
                                            userDefaultsDomains: [],
                                            companioniOSAppBundleIdentifier: Sample.appBundleId)
+        let tvApp = SimulatorTVOSApp(displayName: "Notes TV",
+                                     bundleIdentifier: "com.example.notes.tv",
+                                     appDocumentsFolderURL: nil,
+                                     appPackageURL: nil,
+                                     userDefaultsDomains: [])
 
         let iOS = try json(AppDTO(app: iOSApp))
         let watch = try json(AppDTO(app: watchApp))
@@ -100,6 +105,7 @@ struct DTOEncodingTests {
         #expect(watch["kind"] as? String == "watchOS")
         #expect(watch["companionBundleIdentifier"] as? String == Sample.appBundleId)
         #expect(watch["hasWatchApp"] as? Bool == false)
+        #expect(try json(AppDTO(app: tvApp))["kind"] as? String == "tvOS")
     }
 
     @Test("Cleanup candidates carry reasons, disk usage and how they are deleted")

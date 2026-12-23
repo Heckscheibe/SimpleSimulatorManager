@@ -32,7 +32,7 @@ public struct DeviceDTO: Codable, Sendable, Equatable {
 public struct AppDTO: Codable, Sendable, Equatable {
     public let bundleIdentifier: String
     public let name: String
-    /// `iOS` or `watchOS`.
+    /// `iOS`, `watchOS` or `tvOS`.
     public let kind: String
     public let contentModifiedAt: Date?
     /// The domains the menu offers for "Copy UserDefaults as JSON", in the same order.
@@ -47,9 +47,14 @@ public struct AppDTO: Codable, Sendable, Equatable {
         contentModifiedAt = app.contentModifiedAt
         userDefaultsDomains = app.exportableUserDefaultsDomains
 
-        // Discovery creates a watch app for `watchsimulator` bundles and an iOS app for everything else.
+        // Discovery picks the type from the platform the bundle was built for.
         let watchApp = app as? SimulatorWatchOSApp
-        kind = watchApp == nil ? "iOS" : "watchOS"
+        kind =
+            switch app {
+            case is SimulatorWatchOSApp: "watchOS"
+            case is SimulatorTVOSApp: "tvOS"
+            default: "iOS"
+            }
         hasWatchApp = (app as? SimulatoriOSApp)?.hasWatchApp ?? false
         companionBundleIdentifier = watchApp?.companioniOSAppBundleIdentifier
     }
