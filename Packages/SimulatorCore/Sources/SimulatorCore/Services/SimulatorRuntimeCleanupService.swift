@@ -3,6 +3,8 @@ import os
 
 public protocol SimulatorRuntimeCleanupServing: AnyObject, Sendable {
     func loadRuntimeCleanupScan() async throws -> SimulatorRuntimeCleanupScan
+    /// Deletes `candidate` if it still qualifies right now, and throws a ``CleanupDeletionError``
+    /// without deleting anything if it does not, or if more simulators depend on it than it says.
     func deleteRuntimeCandidate(_ candidate: SimulatorRuntimeCleanupCandidate) async throws
 }
 
@@ -43,6 +45,9 @@ public final class SimulatorRuntimeCleanupService: SimulatorRuntimeCleanupServin
 
     private let unusedThresholdDays: Int
     private let now: @Sendable () -> Date
+    /// `xcrun`, through which every command reaches `simctl`. Tests substitute an executable, so the
+    /// real scan and delete path runs without removing a runtime.
+    private let simctlLauncherPath: String
 
     /// Blocking process launches stay off the cooperative pool, as in ``SimulatorCleanupService``.
     /// Concurrent, so the two listings a scan needs still run in parallel.
@@ -52,12 +57,17 @@ public final class SimulatorRuntimeCleanupService: SimulatorRuntimeCleanupServin
         attributes: .concurrent
     )
 
-    public init(
+    public convenience init(
         unusedThresholdDays: Int = SimulatorRuntimeCleanupService.defaultUnusedThresholdDays,
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
+        self.init(unusedThresholdDays: unusedThresholdDays, now: now, simctlLauncherPath: "/usr/bin/xcrun")
+    }
+
+    init(unusedThresholdDays: Int, now: @escaping @Sendable () -> Date, simctlLauncherPath: String) {
         self.unusedThresholdDays = unusedThresholdDays
         self.now = now
+        self.simctlLauncherPath = simctlLauncherPath
     }
 
     public func loadRuntimeCleanupScan() async throws -> SimulatorRuntimeCleanupScan {
@@ -92,6 +102,20 @@ public final class SimulatorRuntimeCleanupService: SimulatorRuntimeCleanupServin
             )
         }
 
+        // The menu scans once and keeps the result, so by now the runtime may have been used again
+        // or have lost the newer image that replaced it.
+        guard let current = try await loadRuntimeCleanupScan().candidates.first(where: { $0.id == candidate.id }) else {
+            os_log("Runtime cleanup kept %{public}@; it no longer qualifies", candidate.imageIdentifier)
+            throw CleanupDeletionError.noLongerQualifies
+        }
+
+        // The user confirmed the number of simulators that lose their runtime, so more than that
+        // is not covered by the confirmation.
+        guard current.affectedSimulatorCount <= candidate.affectedSimulatorCount else {
+            os_log("Runtime cleanup kept %{public}@; more simulators depend on it than listed", candidate.imageIdentifier)
+            throw CleanupDeletionError.affectsMoreSimulators
+        }
+
         os_log("Runtime cleanup deleting %{public}@", candidate.imageIdentifier)
         _ = try await runSimctl(["runtime", "delete", candidate.imageIdentifier])
         os_log("Runtime cleanup deleted %{public}@", candidate.imageIdentifier)
@@ -100,8 +124,8 @@ public final class SimulatorRuntimeCleanupService: SimulatorRuntimeCleanupServin
     /// `timeout` is `nil` for `runtime delete`, which removes a multi-gigabyte image and must not
     /// be stopped halfway.
     private func runSimctl(_ arguments: [String], timeout: TimeInterval? = nil) async throws -> String {
-        try await Self.workQueue.perform {
-            try Process.execute(command: "/usr/bin/xcrun", arguments: ["simctl"] + arguments, timeout: timeout)
+        try await Self.workQueue.perform { [simctlLauncherPath] in
+            try Process.execute(command: simctlLauncherPath, arguments: ["simctl"] + arguments, timeout: timeout)
         }
     }
 }

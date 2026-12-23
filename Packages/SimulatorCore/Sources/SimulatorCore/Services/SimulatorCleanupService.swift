@@ -9,6 +9,9 @@ public protocol SimulatorCleanupServing: AnyObject, Sendable {
     func loadCleanupCandidates(includingDiskUsage: Bool) async throws -> [SimulatorCleanupCandidate]
     /// Like ``loadCleanupCandidates()``, but also reports how many simulators were examined.
     func loadCleanupScan() async throws -> SimulatorCleanupScan
+    /// Deletes `candidate` if it still qualifies right now, and throws
+    /// ``CleanupDeletionError/noLongerQualifies`` without deleting anything if it does not:
+    /// the list it came from can be days old.
     func deleteCleanupCandidate(_ candidate: SimulatorCleanupCandidate) async throws
 }
 
@@ -76,7 +79,20 @@ struct SimulatorDirectoryRecord: Sendable, Equatable {
 }
 
 public final class SimulatorCleanupService: SimulatorCleanupServing {
-    public init() {}
+    /// `xcrun`, through which every command reaches `simctl`, and the directory that is scanned.
+    /// Tests substitute both, so the real scan and delete path runs without touching a simulator.
+    private let simctlLauncherPath: String
+    private let devicesDirectoryURL: URL?
+
+    public convenience init() {
+        self.init(simctlLauncherPath: "/usr/bin/xcrun",
+                  devicesDirectoryURL: SimulatorPaths.coreSimulatorDevicesDirectoryURL())
+    }
+
+    init(simctlLauncherPath: String, devicesDirectoryURL: URL?) {
+        self.simctlLauncherPath = simctlLauncherPath
+        self.devicesDirectoryURL = devicesDirectoryURL
+    }
 
     /// Upper bound on filesystem entries visited while sizing a single simulator directory.
     /// A healthy simulator holds on the order of 40k files, so anything far past this is
@@ -87,7 +103,7 @@ public final class SimulatorCleanupService: SimulatorCleanupServing {
     /// concurrency cooperative pool. `Task.detached` shares that pool, so a multi-second directory
     /// scan there occupies a cooperative thread with no suspension point and starves unrelated
     /// async work. Hop to a dedicated queue instead, as `DeviceManager.refreshQueue` does.
-    /// Concurrent, so the three independent inputs still load in parallel.
+    /// Concurrent, so the two `simctl` listings still load in parallel.
     private static let workQueue = DispatchQueue(
         label: "SimulatorCleanupService.workQueue",
         qos: .userInitiated,
@@ -108,13 +124,16 @@ public final class SimulatorCleanupService: SimulatorCleanupServing {
 
     private func loadCleanupScan(includingDiskUsage: Bool) async throws -> SimulatorCleanupScan {
         os_log("Cleanup service started loading candidates")
+        // The directories first, not alongside: a directory is an orphan when `simctl` does not
+        // know it, so a simulator created between a `simctl` listing and a later directory listing
+        // would be taken for one.
+        let loadedDirectoryRecords = try await loadDirectoryRecords()
+
         async let simctlDevices = loadSimctlDevices()
         async let availableRuntimeIdentifiers = loadAvailableRuntimeIdentifiers()
-        async let directoryRecords = loadDirectoryRecords()
 
         let loadedSimctlDevices = try await simctlDevices
         let loadedRuntimeIdentifiers = try await availableRuntimeIdentifiers
-        let loadedDirectoryRecords = try await directoryRecords
 
         os_log(
             "Cleanup service inputs loaded. devices=%{public}ld runtimes=%{public}ld directories=%{public}ld",
@@ -148,6 +167,14 @@ public final class SimulatorCleanupService: SimulatorCleanupServing {
     }
 
     public func deleteCleanupCandidate(_ candidate: SimulatorCleanupCandidate) async throws {
+        // The menu scans once and keeps the result, so by now a missing runtime may have been
+        // installed again and the simulator be in use. `simctl delete` cannot be undone.
+        guard try await loadCleanupCandidates(includingDiskUsage: false)
+            .contains(where: { $0.id == candidate.id && $0.deletionMethod == candidate.deletionMethod }) else {
+            os_log("Cleanup service kept %{public}@; it no longer qualifies", candidate.id)
+            throw CleanupDeletionError.noLongerQualifies
+        }
+
         os_log("Cleanup service deleting candidate %{public}@ using %{public}@", candidate.id, String(describing: candidate.deletionMethod))
         switch candidate.deletionMethod {
         case let .simctlDelete(udid):
@@ -252,8 +279,8 @@ public final class SimulatorCleanupService: SimulatorCleanupServing {
 
     private func loadDirectoryRecords() async throws -> [SimulatorDirectoryRecord] {
         os_log("Cleanup service loading simulator directories")
-        return try await Self.workQueue.perform {
-            guard let devicesDirectoryURL = SimulatorPaths.coreSimulatorDevicesDirectoryURL() else {
+        return try await Self.workQueue.perform { [devicesDirectoryURL] in
+            guard let devicesDirectoryURL else {
                 os_log("Cleanup service could not determine CoreSimulator devices directory URL")
                 return [SimulatorDirectoryRecord]()
             }
@@ -279,8 +306,8 @@ public final class SimulatorCleanupService: SimulatorCleanupServing {
     private func runSimctlCommand(arguments: [String], timeout: TimeInterval? = nil) async throws -> String {
         os_log("Cleanup service running simctl command: %{public}@", arguments.joined(separator: " "))
 
-        let output = try await Self.workQueue.perform {
-            try Process.execute(command: "/usr/bin/xcrun", arguments: ["simctl"] + arguments, timeout: timeout)
+        let output = try await Self.workQueue.perform { [simctlLauncherPath] in
+            try Process.execute(command: simctlLauncherPath, arguments: ["simctl"] + arguments, timeout: timeout)
         }
 
         os_log(
