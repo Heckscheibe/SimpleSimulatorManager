@@ -57,7 +57,8 @@ final class MenuTreeFixture {
                                                             deviceManager: deviceManager,
                                                             destructiveActionConfirmer: MockDestructiveActionConfirmer())
         resetViewModel = ResetSimulatorsViewModel(deviceManager: deviceManager,
-                                                  simulatorResetService: resetService)
+                                                  simulatorResetService: resetService,
+                                                  errorReporter: MockUserFacingErrorReporter())
     }
 
     func makeBuilder(

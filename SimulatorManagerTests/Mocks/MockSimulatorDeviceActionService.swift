@@ -40,6 +40,10 @@ actor MockSimulatorDeviceActionService: SimulatorResetServing {
     }
 
     func shutDownAndResetAllSimulators() throws {
+        if let error {
+            throw error
+        }
+
         didResetAllSimulatorsSubject.send()
     }
 }
