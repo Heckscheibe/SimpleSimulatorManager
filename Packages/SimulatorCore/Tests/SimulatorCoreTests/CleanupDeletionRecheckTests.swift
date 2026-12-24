@@ -112,13 +112,27 @@ struct CleanupDeletionRecheckTests {
         }
     }
 
+    @Test("A runtime with more running simulators than the user was told is kept")
+    func runtimeWithMoreRunningSimulatorsIsKept() async throws {
+        try await withRuntimeService { service, simctl in
+            let candidate = try #require(await service.loadRuntimeCleanupScan().candidates.first)
+            #expect(candidate.bootedSimulatorCount == 0)
+            try simctl.setDevices([runtime: [device(isAvailable: true, state: "Booted")]])
+
+            await #expect(throws: CleanupDeletionError.shutsDownMoreSimulators) {
+                try await service.deleteRuntimeCandidate(candidate)
+            }
+            #expect(simctl.recordedCommands.isEmpty)
+        }
+    }
+
     // MARK: - Helpers
 
-    private func device(isAvailable: Bool) -> [String: Any] {
+    private func device(isAvailable: Bool, state: String = "Shutdown") -> [String: Any] {
         var device: [String: Any] = [
             "udid": udid,
             "name": "iPhone 16 Pro",
-            "state": "Shutdown",
+            "state": state,
             "deviceTypeIdentifier": DeviceFixtureDirectory.DeviceTypeIdentifier.iPhone,
             "isAvailable": isAvailable
         ]

@@ -4,7 +4,8 @@ import os
 public protocol SimulatorRuntimeCleanupServing: AnyObject, Sendable {
     func loadRuntimeCleanupScan() async throws -> SimulatorRuntimeCleanupScan
     /// Deletes `candidate` if it still qualifies right now, and throws a ``CleanupDeletionError``
-    /// without deleting anything if it does not, or if more simulators depend on it than it says.
+    /// without deleting anything if it does not, or if more simulators depend on it, or are running
+    /// on it, than it says.
     func deleteRuntimeCandidate(_ candidate: SimulatorRuntimeCleanupCandidate) async throws
 }
 
@@ -109,11 +110,15 @@ public final class SimulatorRuntimeCleanupService: SimulatorRuntimeCleanupServin
             throw CleanupDeletionError.noLongerQualifies
         }
 
-        // The user confirmed the number of simulators that lose their runtime, so more than that
-        // is not covered by the confirmation.
+        // The user confirmed how many simulators lose their runtime and how many of those are shut
+        // down for it, so more of either is not covered by the confirmation.
         guard current.affectedSimulatorCount <= candidate.affectedSimulatorCount else {
             os_log("Runtime cleanup kept %{public}@; more simulators depend on it than listed", candidate.imageIdentifier)
             throw CleanupDeletionError.affectsMoreSimulators
+        }
+        guard current.bootedSimulatorCount <= candidate.bootedSimulatorCount else {
+            os_log("Runtime cleanup kept %{public}@; more simulators are running on it than listed", candidate.imageIdentifier)
+            throw CleanupDeletionError.shutsDownMoreSimulators
         }
 
         os_log("Runtime cleanup deleting %{public}@", candidate.imageIdentifier)
