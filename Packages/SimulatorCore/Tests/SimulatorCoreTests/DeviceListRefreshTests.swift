@@ -93,6 +93,53 @@ struct DeviceListRefreshTests {
         }
     }
 
+    /// The new simulator's apps are read before its folder watch can start, and the watch on the
+    /// device list ignores anything that deep, so the watch has to be followed by another look.
+    @Test("An app installed between a new simulator's first scan and its folder watch is not missed")
+    func installBeforeWatchStartsIsFound() async throws {
+        try await withRecorder { fixture, recorder in
+            var installed = false
+            // Runs while the list is being published, before the service hears about the simulator.
+            let installer = recorder.manager.devices.sink { [otherUdid] devices in
+                guard !installed, devices.contains(where: { $0.udid == otherUdid }) else {
+                    return
+                }
+
+                installed = true
+                #expect(throws: Never.self) {
+                    try fixture.writeApp(bundleIdentifier: "com.example.gap", name: "Gap", onDeviceWithUdid: otherUdid)
+                }
+            }
+            let service = DeviceAppMonitoringService(deviceManager: recorder.manager, devicesDirectoryURL: fixture.url)
+            try fixture.writeDevice(udid: otherUdid, name: "iPhone 17")
+
+            let deadline = ContinuousClock.now + .seconds(10)
+            while !recorder.recentBundleIdentifiers.contains("com.example.gap"), ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(50))
+            }
+
+            #expect(installed)
+            #expect(recorder.manager.getDevice(withUdid: otherUdid)?.apps.map(\.bundleIdentifier) == ["com.example.gap"])
+            #expect(recorder.recentBundleIdentifiers == ["com.example.first", "com.example.gap"])
+            withExtendedLifetime((service, installer)) {}
+        }
+    }
+
+    @Test("Recent Apps agree on a simulator's name when its own refresh sees the rename first")
+    func renameSeenBySingleDeviceRefresh() async throws {
+        try await withRecorder { fixture, recorder in
+            try fixture.writeApp(bundleIdentifier: "com.example.second", name: "Second", onDeviceWithUdid: udid)
+            try fixture.writeDevice(udid: udid, name: "Renamed")
+
+            let device = try #require(recorder.manager.getDevice(withUdid: udid))
+            try #require(await recorder.manager.refreshDevice(device) != nil)
+            await recorder.manager.refreshDeviceList()
+
+            #expect(recorder.recentBundleIdentifiers == ["com.example.first", "com.example.second"])
+            #expect(recorder.recentApps.map(\.device.name) == ["Renamed", "Renamed"])
+        }
+    }
+
     /// Starts from one simulator with one app, already loaded.
     private func withRecorder(_ body: @MainActor (DeviceFixtureDirectory, Recorder) async throws -> Void) async throws {
         let fixture = try DeviceFixtureDirectory()

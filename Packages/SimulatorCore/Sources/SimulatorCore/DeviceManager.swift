@@ -161,9 +161,10 @@ public class DeviceManager: ObservableObject, DeviceManaging, @unchecked Sendabl
             let changes = DeviceAppMonitoringService.computeAppChanges(previousApps: previousDevice.apps,
                                                                        currentApps: refreshedDevice.apps,
                                                                        device: refreshedDevice)
-            if !changes.isEmpty {
-                updateRecentApps(changes)
-            }
+            // This refresh may be the first to see a rename, and then the device list has no
+            // difference left to act on.
+            let hasNewMetadata = !previousDevice.hasSameMetadata(as: refreshedDevice)
+            updateRecentApps(changes, movingEntriesTo: hasNewMetadata ? [refreshedDevice.udid: refreshedDevice] : [:])
             return true
         }
 
@@ -355,17 +356,24 @@ private extension DeviceManager {
 
         devicesPublisher.value = devices
 
-        // A recent app names its simulator, so entries follow a renamed one.
-        if retainedRecentApps.contains(where: { updatedByUDID[$0.device.udid] != nil }) {
+        updateRecentApps(changes, movingEntriesTo: updatedByUDID)
+    }
+
+    /// Applies `changes` and moves the remaining entries onto the devices that replaced theirs, keyed
+    /// by UDID: a recent app names its simulator, so entries follow a renamed one. Publishes at most
+    /// once, and not at all when nothing changed. Must run on the main queue.
+    func updateRecentApps(_ changes: [AppChange], movingEntriesTo updatedDevices: [String: Device]) {
+        let movesEntries = retainedRecentApps.contains { updatedDevices[$0.device.udid] != nil }
+        if movesEntries {
             retainedRecentApps = retainedRecentApps.map { change in
-                updatedByUDID[change.device.udid].map(change.movingToDevice) ?? change
-            }
-            if changes.isEmpty {
-                publishRecentApps()
+                updatedDevices[change.device.udid].map(change.movingToDevice) ?? change
             }
         }
+
         if !changes.isEmpty {
             updateRecentApps(changes)
+        } else if movesEntries {
+            publishRecentApps()
         }
     }
 

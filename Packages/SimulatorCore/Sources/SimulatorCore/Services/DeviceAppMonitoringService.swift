@@ -35,6 +35,9 @@ public class DeviceAppMonitoringService: ObservableObject, DeviceAppMonitoring {
     private let deviceManager: DeviceManaging
     private var monitoredDevices: [String: MonitoredDevice] = [:] // UDID -> Monitor
     private var devicesSubscription: AnyCancellable?
+    private var initialLoadSubscription: AnyCancellable?
+    /// Whether the first device list has arrived; see `updateMonitorForDevice`.
+    private var hasInitialDevices = false
     private var deviceListMonitor: FolderMonitor?
     private var deviceListSubscription: AnyCancellable?
 
@@ -120,6 +123,14 @@ public class DeviceAppMonitoringService: ObservableObject, DeviceAppMonitoring {
             .sink { [weak self] devices in
                 self?.updateMonitorsForDevices(devices)
             }
+
+        // Subscribed second and published last, so the initial devices are always handled before.
+        initialLoadSubscription = deviceManager.isLoadingInitialDevices
+            .first { !$0 }
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.hasInitialDevices = true
+            }
     }
 
     /// Follows simulators created, deleted or changed by Xcode or `simctl`.
@@ -200,6 +211,13 @@ public class DeviceAppMonitoringService: ObservableObject, DeviceAppMonitoring {
             }
 
         monitoredDevices[device.udid] = MonitoredDevice(monitor: monitor, subscription: subscription)
+
+        // The apps were read before this watch started, and nothing else reports an install made in
+        // between, so read them once more. Not for the initial list: that would scan every simulator
+        // twice at launch.
+        if hasInitialDevices {
+            handleDeviceAppFolderChange(device)
+        }
     }
 
     private func handleDeviceAppFolderChange(_ device: Device) {
