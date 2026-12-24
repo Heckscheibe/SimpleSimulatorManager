@@ -7,9 +7,12 @@
 
 import Foundation
 
+/// The platforms whose apps are discovered. `xrsimulator` is left out on purpose: visionOS stores app
+/// containers differently, so its apps are not supported.
 enum AppTargetPlatform: String, Decodable, Sendable {
     case iphonesimulator
     case watchsimulator
+    case appletvsimulator
 }
 
 struct AppInfoPlist: DecodableURLContainer, Sendable {
@@ -27,12 +30,14 @@ struct AppInfoPlist: DecodableURLContainer, Sendable {
         case sceneManifest = "UIApplicationSceneManifest"
     }
     
-    var isWatchApp: Bool {
-        platform == .watchsimulator
+    /// The name to show: the display name, the bundle name, or the `.app` folder's name when the
+    /// bundle carries neither.
+    var displayName: String {
+        cfBundleDisplayName ?? cfBundleName ?? url?.deletingPathExtension().lastPathComponent ?? cfBundleIdentifier
     }
     
     let cfBundleDisplayName: String?
-    let cfBundleName: String
+    let cfBundleName: String?
     let cfBundleIdentifier: String
     /// The main executable's file name, which is where a simulator build keeps its entitlements.
     let cfBundleExecutable: String?
@@ -40,6 +45,8 @@ struct AppInfoPlist: DecodableURLContainer, Sendable {
     /// manifest so a restore can warn when the installed app is no longer the one captured.
     let cfBundleShortVersionString: String?
     let cfBundleVersion: String?
+    /// Xcode always writes this key, but a bundle put together by another build tool may not, and
+    /// simulators run those too. Such an app counts as an iOS app.
     let platform: AppTargetPlatform
     let wkCompanionAppBundleIdentifier: String?
     let sceneManifest: SceneManifest?
@@ -71,10 +78,12 @@ struct AppInfoPlist: DecodableURLContainer, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
 
         cfBundleDisplayName = try container.decodeIfPresent(String.self, forKey: .cfBundleDisplayName)
-        cfBundleName = try container.decode(String.self, forKey: .cfBundleName)
+        cfBundleName = try container.decodeIfPresent(String.self, forKey: .cfBundleName)
         cfBundleIdentifier = try container.decode(String.self, forKey: .cfBundleIdentifier)
         cfBundleExecutable = try? container.decodeIfPresent(String.self, forKey: .cfBundleExecutable)
-        platform = try container.decode(AppTargetPlatform.self, forKey: .platform)
+        // Missing is tolerated, unknown is not: an unknown platform still fails the decode, which
+        // keeps apps of unsupported platforms out of the list.
+        platform = try container.decodeIfPresent(AppTargetPlatform.self, forKey: .platform) ?? .iphonesimulator
         wkCompanionAppBundleIdentifier = try container.decodeIfPresent(String.self, forKey: .wkCompanionAppBundleIdentifier)
         cfBundleShortVersionString = Self.decodeVersion(from: container, forKey: .cfBundleShortVersionString)
         cfBundleVersion = Self.decodeVersion(from: container, forKey: .cfBundleVersion)

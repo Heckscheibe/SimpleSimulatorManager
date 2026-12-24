@@ -204,3 +204,44 @@ public final class SimulatorWatchOSApp: SimulatorApp {
         self.applicationGroupIdentifiers = applicationGroupIdentifiers
     }
 }
+
+public final class SimulatorTVOSApp: SimulatorApp {
+    public let displayName: String
+    public let bundleIdentifier: String
+    public let appDocumentsFolderURL: URL?
+    public let appPackageURL: URL?
+    public let userDefaultsDomains: [String]
+    public let contentModifiedAt: Date?
+    public let bundleModifiedAt: Date?
+    public let shortVersion: String?
+    public let buildVersion: String?
+    public let isTestRunner: Bool
+    public let applicationGroupIdentifiers: Set<String>?
+    public let iconName = SimulatorPlatform.appleTV.iconName
+
+    public init(
+        displayName: String,
+        bundleIdentifier: String,
+        appDocumentsFolderURL: URL?,
+        appPackageURL: URL?,
+        userDefaultsDomains: [String],
+        contentModifiedAt: Date? = nil,
+        bundleModifiedAt: Date? = nil,
+        shortVersion: String? = nil,
+        buildVersion: String? = nil,
+        isTestRunner: Bool = false,
+        applicationGroupIdentifiers: Set<String>? = nil
+    ) {
+        self.displayName = displayName
+        self.bundleIdentifier = bundleIdentifier
+        self.appDocumentsFolderURL = appDocumentsFolderURL
+        self.appPackageURL = appPackageURL
+        self.userDefaultsDomains = userDefaultsDomains
+        self.contentModifiedAt = contentModifiedAt
+        self.bundleModifiedAt = bundleModifiedAt
+        self.shortVersion = shortVersion
+        self.buildVersion = buildVersion
+        self.isTestRunner = isTestRunner
+        self.applicationGroupIdentifiers = applicationGroupIdentifiers
+    }
+}

@@ -93,8 +93,9 @@ public final class AppDiscoveryService: Sendable {
             let applicationGroupIdentifiers = infoPlist.executableURL
                 .flatMap(MachOEntitlementsReader.applicationGroupIdentifiers(ofExecutableAt:))
             let simulatorApp: any SimulatorApp
-            if infoPlist.isWatchApp {
-                simulatorApp = SimulatorWatchOSApp(displayName: infoPlist.cfBundleDisplayName ?? infoPlist.cfBundleName,
+            switch infoPlist.platform {
+            case .watchsimulator:
+                simulatorApp = SimulatorWatchOSApp(displayName: infoPlist.displayName,
                                                    bundleIdentifier: infoPlist.cfBundleIdentifier,
                                                    appDocumentsFolderURL: container.metaDataPlist.url,
                                                    appPackageURL: infoPlist.url,
@@ -106,8 +107,20 @@ public final class AppDiscoveryService: Sendable {
                                                    buildVersion: infoPlist.cfBundleVersion,
                                                    isTestRunner: infoPlist.isTestRunner,
                                                    applicationGroupIdentifiers: applicationGroupIdentifiers)
-            } else {
-                simulatorApp = SimulatoriOSApp(displayName: infoPlist.cfBundleDisplayName ?? infoPlist.cfBundleName,
+            case .appletvsimulator:
+                simulatorApp = SimulatorTVOSApp(displayName: infoPlist.displayName,
+                                                bundleIdentifier: infoPlist.cfBundleIdentifier,
+                                                appDocumentsFolderURL: container.metaDataPlist.url,
+                                                appPackageURL: infoPlist.url,
+                                                userDefaultsDomains: domains,
+                                                contentModifiedAt: timestamp,
+                                                bundleModifiedAt: bundleDate,
+                                                shortVersion: infoPlist.cfBundleShortVersionString,
+                                                buildVersion: infoPlist.cfBundleVersion,
+                                                isTestRunner: infoPlist.isTestRunner,
+                                                applicationGroupIdentifiers: applicationGroupIdentifiers)
+            case .iphonesimulator:
+                simulatorApp = SimulatoriOSApp(displayName: infoPlist.displayName,
                                                bundleIdentifier: infoPlist.cfBundleIdentifier,
                                                appDocumentsFolderURL: container.metaDataPlist.url,
                                                appPackageURL: infoPlist.url,
