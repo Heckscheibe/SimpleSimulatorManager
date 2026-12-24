@@ -18,8 +18,8 @@ struct SnapshotCaptureWalkTests {
         }
 
         // One walk of the same container on its own: what a single walk reads.
-        _ = SnapshotContainerFiles.entriesByRelativePath(in: environment.container.url,
-                                                         scope: SnapshotScope(contents: .databases, includeCaches: false))
+        _ = try SnapshotContainerFiles.entriesByRelativePath(in: environment.container.url,
+                                                             scope: SnapshotScope(contents: .databases, includeCaches: false))
         let headerReadsPerWalk = counter.headerReads
         try #require(counter.walks == 1)
         try #require(headerReadsPerWalk > 0)
@@ -37,7 +37,7 @@ struct SnapshotCaptureWalkTests {
         let captureHeaderReads = counter.headerReads - headerReadsPerWalk
         #expect(captureWalks == expectedWalks)
         #expect(captureHeaderReads == expectedWalks * headerReadsPerWalk)
-        #expect(Self.payloadFiles(of: capture.snapshot) == [Self.storePath, "\(Self.storePath)-wal"])
+        #expect(try Self.payloadFiles(of: capture.snapshot) == [Self.storePath, "\(Self.storePath)-wal"])
     }
 
     @Test("A file that vanishes between listing and copying is skipped, and the capture still succeeds")
@@ -67,7 +67,7 @@ struct SnapshotCaptureWalkTests {
             }
         )
 
-        let files = Self.payloadFiles(of: snapshot)
+        let files = try Self.payloadFiles(of: snapshot)
         #expect(files.contains("Documents/a.txt"))
         #expect(!files.contains("Documents/z.txt"))
         // The total was known from the start, and included the file that later vanished.
@@ -93,11 +93,11 @@ private extension SnapshotCaptureWalkTests {
         return environment
     }
 
-    static func payloadFiles(of snapshot: AppSnapshot) -> Set<String> {
+    static func payloadFiles(of snapshot: AppSnapshot) throws -> Set<String> {
         let containers = snapshot.manifest.containers
 
-        return Set(containers.flatMap { container in
-            SnapshotContainerFiles
+        return try Set(containers.flatMap { container in
+            try SnapshotContainerFiles
                 .fileSizesByRelativePath(in: snapshot.payloadURL(for: container), scope: .everything(includeCaches: true))
                 .keys
         })

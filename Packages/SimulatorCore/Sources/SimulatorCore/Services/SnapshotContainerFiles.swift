@@ -57,17 +57,17 @@ enum SnapshotContainerFiles {
     /// Sizes only. Hashing every file to build an index would read the whole container twice for a
     /// diff that mostly resolves on size alone; the hash is computed later, and only for the files
     /// whose sizes match.
-    static func fileSizesByRelativePath(in containerURL: URL, scope: SnapshotScope) -> [String: Int64] {
-        entriesByRelativePath(in: containerURL, scope: scope)
+    static func fileSizesByRelativePath(in containerURL: URL, scope: SnapshotScope) throws -> [String: Int64] {
+        try entriesByRelativePath(in: containerURL, scope: scope)
             .filter { $0.value.isFile }
             .mapValues(\.byteSize)
     }
 
     /// Every entry of `containerURL` in `scope`, files and directories, keyed by relative path.
-    static func entriesByRelativePath(in containerURL: URL, scope: SnapshotScope) -> [String: ContainerEntry] {
+    static func entriesByRelativePath(in containerURL: URL, scope: SnapshotScope) throws -> [String: ContainerEntry] {
         var entriesByRelativePath: [String: ContainerEntry] = [:]
 
-        enumerateContainer(at: containerURL, scope: scope) { _, relativePath, entry in
+        try enumerateContainer(at: containerURL, scope: scope) { _, relativePath, entry in
             entriesByRelativePath[relativePath] = entry
         }
 
@@ -78,10 +78,10 @@ enum SnapshotContainerFiles {
     ///
     /// What a capture sizes and what it copies are the same list, so a scoped capture reads each
     /// file's header once rather than once to size and again to copy.
-    static func listContainer(at containerURL: URL, scope: SnapshotScope) -> ContainerListing {
+    static func listContainer(at containerURL: URL, scope: SnapshotScope) throws -> ContainerListing {
         var entries: [ContainerListing.Item] = []
 
-        enumerateContainer(at: containerURL, scope: scope) { url, relativePath, entry in
+        try enumerateContainer(at: containerURL, scope: scope) { url, relativePath, entry in
             entries.append(ContainerListing.Item(url: url, relativePath: relativePath, entry: entry))
         }
 
@@ -166,8 +166,8 @@ enum SnapshotContainerFiles {
         withContentsOf payloadURL: URL,
         scope: SnapshotScope
     ) throws {
-        let liveEntries = entriesByRelativePath(in: containerURL, scope: scope)
-        let payloadEntries = entriesByRelativePath(in: payloadURL, scope: scope)
+        let liveEntries = try entriesByRelativePath(in: containerURL, scope: scope)
+        let payloadEntries = try entriesByRelativePath(in: payloadURL, scope: scope)
 
         // Files first, then whatever directories that emptied, deepest first. A directory in scope
         // is a database's companion folder, and removing it file by file keeps the rule that a
@@ -215,31 +215,21 @@ enum SnapshotContainerFiles {
     /// Writes every captured file of `payloadURL` into `containerURL`, whose matching paths must
     /// already have been cleared.
     private static func copyPayload(at payloadURL: URL, into containerURL: URL, preservedRelativePaths: Set<String>) throws {
-        var failure: Error?
-
         // A payload only ever holds what its snapshot captured, so all of it goes back.
-        enumerateContainer(at: payloadURL, scope: .everything(includeCaches: true)) { url, relativePath, entry in
-            guard failure == nil, !preservedRelativePaths.contains(relativePath) else {
+        try enumerateContainer(at: payloadURL, scope: .everything(includeCaches: true)) { url, relativePath, entry in
+            guard !preservedRelativePaths.contains(relativePath) else {
                 return
             }
 
             let target = containerURL.appendingPathComponent(relativePath)
 
-            do {
-                if entry.isDirectory {
-                    try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
-                } else {
-                    try FileManager.default.createDirectory(at: target.deletingLastPathComponent(),
-                                                            withIntermediateDirectories: true)
-                    try FileManager.default.copyItem(at: url, to: target)
-                }
-            } catch {
-                failure = error
+            if entry.isDirectory {
+                try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+            } else {
+                try FileManager.default.createDirectory(at: target.deletingLastPathComponent(),
+                                                        withIntermediateDirectories: true)
+                try FileManager.default.copyItem(at: url, to: target)
             }
-        }
-
-        if let failure {
-            throw failure
         }
     }
 
@@ -312,9 +302,10 @@ extension SnapshotContainerFiles {
     /// arithmetic at all, and keeps a symlink *inside* the container a link rather than following
     /// it to wherever it points.
     ///
-    /// Errors from individual directories are logged and the walk continues: a booted simulator
-    /// rewrites its own container while this runs, and one vanished cache folder is not a reason to
-    /// abandon a snapshot.
+    /// A directory that vanished is logged and the walk continues: a booted simulator rewrites its
+    /// own container while this runs, and one vanished cache folder is not a reason to abandon a
+    /// snapshot. A directory that exists but cannot be read is one: leaving it out would produce a
+    /// snapshot that looks complete, and restoring that deletes whatever the directory held.
     ///
     /// Special files are skipped here, so capture, restore and diff all agree that they do not
     /// exist — see ``isSpecialFile(_:)``. The same goes for scope: a narrower snapshot's rules are
@@ -323,8 +314,8 @@ extension SnapshotContainerFiles {
     static func enumerateContainer(
         at containerURL: URL,
         scope: SnapshotScope,
-        body: (URL, String, ContainerEntry) -> Void
-    ) {
+        body: (URL, String, ContainerEntry) throws -> Void
+    ) throws {
         let resourceKeys = entryResourceKeys.union([.fileSizeKey])
         let walkCounter = SnapshotWalkCounting.counter(for: containerURL)
         walkCounter?.recordWalk()
@@ -346,6 +337,10 @@ extension SnapshotContainerFiles {
                 os_log("Snapshot could not enumerate %{public}@: %{public}@",
                        directory.url.path,
                        error.localizedDescription)
+
+                guard isMissingFileError(error) else {
+                    throw error
+                }
 
                 continue
             }
@@ -413,7 +408,7 @@ extension SnapshotContainerFiles {
                     continue
                 }
 
-                body(candidate.url, candidate.relativePath, entry)
+                try body(candidate.url, candidate.relativePath, entry)
 
                 if entry.isDirectory {
                     pending.append((candidate.url, candidate.relativePath + "/", isWhollyInScope))

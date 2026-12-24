@@ -22,7 +22,7 @@ struct SnapshotContentsCaptureTests {
 
         let snapshot = try await Self.capture(environment, contents: .databases)
 
-        #expect(Self.payloadFiles(of: snapshot, kind: .appData) == [
+        #expect(try Self.payloadFiles(of: snapshot, kind: .appData) == [
             "Library/Application Support/Model.sqlite",
             "Library/Application Support/Model.sqlite-wal",
             "Library/Application Support/Model.sqlite-shm",
@@ -45,7 +45,7 @@ struct SnapshotContentsCaptureTests {
 
         let snapshot = try await Self.capture(environment, contents: .databases)
 
-        #expect(Self.payloadFiles(of: snapshot, kind: .appData) == [
+        #expect(try Self.payloadFiles(of: snapshot, kind: .appData) == [
             "Library/Application Support/default.store",
             "Documents/app.db",
             "Documents/grdb"
@@ -65,7 +65,7 @@ struct SnapshotContentsCaptureTests {
 
         let snapshot = try await Self.capture(environment, contents: .databases)
 
-        #expect(Self.payloadFiles(of: snapshot, kind: .appData) == ["Documents/real.sqlite"])
+        #expect(try Self.payloadFiles(of: snapshot, kind: .appData) == ["Documents/real.sqlite"])
     }
 
     @Test("A database in an app group is captured from the group container")
@@ -80,9 +80,9 @@ struct SnapshotContentsCaptureTests {
 
         let snapshot = try await Self.capture(environment, contents: .databases)
 
-        #expect(Self.payloadFiles(of: snapshot, kind: .appGroup(identifier: SnapshotTestEnvironment.groupIdentifier))
+        #expect(try Self.payloadFiles(of: snapshot, kind: .appGroup(identifier: SnapshotTestEnvironment.groupIdentifier))
             == ["Shared.sqlite"])
-        #expect(Self.payloadFiles(of: snapshot, kind: .appData).isEmpty)
+        #expect(try Self.payloadFiles(of: snapshot, kind: .appData).isEmpty)
     }
 
     @Test("A database under Library/Caches is captured only when caches are included")
@@ -99,8 +99,8 @@ struct SnapshotContentsCaptureTests {
         let withoutCaches = try await Self.capture(environment, contents: .databases, includeCaches: false)
         let withCaches = try await Self.capture(environment, contents: .databases, includeCaches: true)
 
-        #expect(Self.payloadFiles(of: withoutCaches, kind: .appData) == ["Documents/main.sqlite"])
-        #expect(Self.payloadFiles(of: withCaches, kind: .appData)
+        #expect(try Self.payloadFiles(of: withoutCaches, kind: .appData) == ["Documents/main.sqlite"])
+        #expect(try Self.payloadFiles(of: withCaches, kind: .appData)
             == ["Documents/main.sqlite", "\(SimulatorPaths.cachesPath)/cache.sqlite"])
     }
 
@@ -119,7 +119,7 @@ struct SnapshotContentsCaptureTests {
 
         let snapshot = try await Self.capture(environment, contents: .databases)
 
-        #expect(Self.payloadFiles(of: snapshot, kind: .appData) == ["Documents/default.realm", "Documents/storage"])
+        #expect(try Self.payloadFiles(of: snapshot, kind: .appData) == ["Documents/default.realm", "Documents/storage"])
     }
 
     @Test("An encrypted Realm, which has no readable header, is found by its extension")
@@ -135,7 +135,7 @@ struct SnapshotContentsCaptureTests {
 
         let snapshot = try await Self.capture(environment, contents: .databases)
 
-        #expect(Self.payloadFiles(of: snapshot, kind: .appData) == ["Documents/secret.realm"])
+        #expect(try Self.payloadFiles(of: snapshot, kind: .appData) == ["Documents/secret.realm"])
     }
 
     @Test("A Realm's .lock and .management are not captured, and its .note pipe fails neither option")
@@ -154,9 +154,9 @@ struct SnapshotContentsCaptureTests {
         let databases = try await Self.capture(environment, contents: .databases)
         let everything = try await Self.capture(environment, contents: .everything)
 
-        #expect(Self.payloadFiles(of: databases, kind: .appData) == ["Documents/default.realm"])
-        #expect(Self.payloadFiles(of: everything, kind: .appData).contains("Documents/default.realm"))
-        #expect(!Self.payloadFiles(of: everything, kind: .appData).contains("Documents/default.realm.note"))
+        #expect(try Self.payloadFiles(of: databases, kind: .appData) == ["Documents/default.realm"])
+        #expect(try Self.payloadFiles(of: everything, kind: .appData).contains("Documents/default.realm"))
+        #expect(try !Self.payloadFiles(of: everything, kind: .appData).contains("Documents/default.realm.note"))
     }
 
     // MARK: - UserDefaults
@@ -176,11 +176,11 @@ struct SnapshotContentsCaptureTests {
 
         let snapshot = try await Self.capture(environment, contents: .userDefaults)
 
-        #expect(Self.payloadFiles(of: snapshot, kind: .appData) == [
+        #expect(try Self.payloadFiles(of: snapshot, kind: .appData) == [
             "\(SimulatorPaths.userDefaultsPath)/\(SnapshotTestEnvironment.bundleIdentifier).plist",
             "\(SimulatorPaths.userDefaultsPath)/com.vendor.sdk.plist"
         ])
-        #expect(Self.payloadFiles(of: snapshot, kind: .appGroup(identifier: SnapshotTestEnvironment.groupIdentifier))
+        #expect(try Self.payloadFiles(of: snapshot, kind: .appGroup(identifier: SnapshotTestEnvironment.groupIdentifier))
             == ["\(SimulatorPaths.userDefaultsPath)/\(SnapshotTestEnvironment.groupIdentifier).plist"])
     }
 
@@ -201,7 +201,7 @@ struct SnapshotContentsCaptureTests {
         let both = try await Self.capture(environment, contents: .databasesAndUserDefaults)
 
         for kind in [SnapshotContainerKind.appData, .appGroup(identifier: SnapshotTestEnvironment.groupIdentifier)] {
-            #expect(Self.payloadFiles(of: both, kind: kind)
+            #expect(try Self.payloadFiles(of: both, kind: kind)
                 == Self.payloadFiles(of: databases, kind: kind).union(Self.payloadFiles(of: userDefaults, kind: kind)))
         }
     }
@@ -245,7 +245,7 @@ struct SnapshotContentsCaptureTests {
 
         let snapshot = try await Self.capture(environment, contents: .databases, includeCaches: true)
 
-        #expect(Self.payloadFiles(of: snapshot, kind: .appData) == ["Library/Application Support/Model.sqlite"])
+        #expect(try Self.payloadFiles(of: snapshot, kind: .appData) == ["Library/Application Support/Model.sqlite"])
     }
 
     @Test("An everything snapshot still holds iOS's databases")
@@ -260,7 +260,7 @@ struct SnapshotContentsCaptureTests {
 
         let snapshot = try await Self.capture(environment, contents: .everything)
 
-        #expect(Self.payloadFiles(of: snapshot, kind: .appData).contains("Library/HTTPStorages/com.acme.app/httpstorages.sqlite"))
+        #expect(try Self.payloadFiles(of: snapshot, kind: .appData).contains("Library/HTTPStorages/com.acme.app/httpstorages.sqlite"))
     }
 
     @Test("UserDefaults only on an app without defaults throws too")
@@ -369,12 +369,12 @@ extension SnapshotContentsCaptureTests {
 
     /// Every file in one container's payload, so a test asserts on all of it rather than on the
     /// paths it thought to check.
-    static func payloadFiles(of snapshot: AppSnapshot, kind: SnapshotContainerKind) -> Set<String> {
+    static func payloadFiles(of snapshot: AppSnapshot, kind: SnapshotContainerKind) throws -> Set<String> {
         guard let container = snapshot.manifest.containers.first(where: { $0.kind == kind }) else {
             return []
         }
 
-        return Set(SnapshotContainerFiles
+        return try Set(SnapshotContainerFiles
             .fileSizesByRelativePath(in: snapshot.payloadURL(for: container), scope: .everything(includeCaches: true))
             .keys)
     }
