@@ -80,6 +80,20 @@ public class Device: ObservableObject, DecodableURLContainer {
     }
 }
 
+extension Device {
+    /// Whether `other` was decoded from the same `device.plist` contents. Apps are not compared:
+    /// they are scanned separately and change on their own.
+    func hasSameMetadata(as other: Device) -> Bool {
+        udid == other.udid
+            && name == other.name
+            && lastBootedAt == other.lastBootedAt
+            && state == other.state
+            && simulatorPlatform == other.simulatorPlatform
+            && osVersion == other.osVersion
+            && url == other.url
+    }
+}
+
 extension Device: Identifiable {
     public var id: String {
         udid

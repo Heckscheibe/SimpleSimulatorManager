@@ -19,6 +19,11 @@ public struct AppChange: Hashable, Sendable {
     /// a running app writing to its container; nothing was reinstalled then, so nothing should be
     /// described as an update. Not part of the change's identity.
     public var replacedBundle: Bool = true
+
+    /// The same change, on a newer snapshot of its device.
+    func movingToDevice(_ device: Device) -> AppChange {
+        AppChange(app: app, device: device, changeType: changeType, timestamp: timestamp, replacedBundle: replacedBundle)
+    }
     
     public func hash(into hasher: inout Hasher) {
         hasher.combine(app.bundleIdentifier)

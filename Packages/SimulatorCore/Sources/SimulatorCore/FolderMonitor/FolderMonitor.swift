@@ -18,7 +18,8 @@ import os
 /// consume a file descriptor per watched folder. Because the watch is inherently
 /// recursive, the monitor signals on any change beneath `url`; callers scope what they
 /// watch by choosing an appropriately narrow `url`, or, when the folder they care about does
-/// not exist yet, by passing an `eventFilter` that drops events about the rest of the tree.
+/// not exist yet or only the top of the tree matters, by passing an `eventFilter` that drops events
+/// about the rest of it.
 final class FolderMonitor: @unchecked Sendable {
     // MARK: - Types
 
