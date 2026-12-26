@@ -214,6 +214,9 @@ public struct AppSnapshotTarget: Sendable, Equatable {
     /// The app's data container root — the directory holding `Documents`, `Library` and `tmp`.
     let dataContainerURL: URL
     let appGroupContainers: [AppGroupContainer]
+    /// Nothing runs on a simulator that is off, so no app has to be stopped and no preferences are
+    /// held in memory.
+    var isDeviceShutDown = false
 }
 
 extension AppSnapshotTarget {
@@ -239,7 +242,8 @@ extension AppSnapshotTarget {
             appGroupContainers: AppGroup.groups(in: device.appGroups, associatedWith: app)
                 .compactMap { group in
                     group.url.map { AppGroupContainer(identifier: group.identifier, url: $0) }
-                }
+                },
+            isDeviceShutDown: device.state == .off
         )
     }
 }
@@ -258,12 +262,18 @@ public enum AppTermination: Sendable, Equatable {
 public struct SnapshotCapture: Sendable, Equatable {
     public let snapshot: AppSnapshot
     public let termination: AppTermination
+    /// Why the simulator's preferences could not be written to disk first, or `nil` when they were or
+    /// did not have to be. The snapshot may then miss values the app set just before it was stopped.
+    public let preferencesFailure: String?
 }
 
 /// A finished restore: the safety snapshot that undoes it, and whether the app was stopped first.
 public struct SnapshotRestore: Sendable, Equatable {
     public let safetySnapshot: AppSnapshot
     public let termination: AppTermination
+    /// Why the simulator could not be made to forget the old preferences, or `nil` when it did or did
+    /// not have to. The app may then keep its old UserDefaults instead of the restored ones.
+    public let preferencesFailure: String?
 }
 
 /// A difference between a snapshot and the app it is about to be restored onto.

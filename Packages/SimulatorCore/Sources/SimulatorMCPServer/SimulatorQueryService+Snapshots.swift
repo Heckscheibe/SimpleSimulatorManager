@@ -150,6 +150,11 @@ public extension SimulatorQueryService {
                 + "old state back over the restored files; terminate it and restore again.")
         }
 
+        if let preferencesFailure = restore.preferencesFailure {
+            restoreWarnings.append("The simulator could not be made to reload UserDefaults (\(preferencesFailure)), so the app "
+                + "may still see its old ones. Shut the simulator down and restore again.")
+        }
+
         return SnapshotRestoreDTO(
             restored: true,
             snapshot: SnapshotDTO(snapshot: snapshot),

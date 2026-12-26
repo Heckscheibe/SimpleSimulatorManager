@@ -86,6 +86,10 @@ enum SimctlTimeout {
     /// `terminate` returns in about a second. The work queue behind it is serial, so a hung call
     /// would block every later terminate, including the one before a snapshot restore.
     static let terminate: TimeInterval = 30
+
+    /// Restarting the preferences service takes about a second, and up to ten when the simulator
+    /// holds it off for having been restarted moments ago.
+    static let flushPreferences: TimeInterval = 30
 }
 
 extension Process {
