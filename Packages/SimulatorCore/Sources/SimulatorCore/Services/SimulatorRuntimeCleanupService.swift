@@ -323,8 +323,7 @@ extension SimulatorRuntimeCleanupService {
     private static func platformName(runtimeIdentifier: String, platformIdentifier: String?) -> String {
         if let component = runtimeIdentifier.split(separator: ".").last,
            let platform = component.split(separator: "-").first {
-            // The runtime identifier still uses the codename for visionOS.
-            return platform == "xrOS" ? "visionOS" : String(platform)
+            return SimulatorPaths.platformName(forRuntimePlatform: String(platform))
         }
 
         switch platformIdentifier {

@@ -106,7 +106,12 @@ extension AppSnapshotManifest {
         appBuildVersion = try container.decodeIfPresent(String.self, forKey: .appBuildVersion)
         deviceUDID = try container.decode(String.self, forKey: .deviceUDID)
         deviceName = try container.decode(String.self, forKey: .deviceName)
+        // Snapshots of visionOS simulators were once recorded as "xrOS 26.0". Read like the simulator's
+        // own version, they do not look as if they came from another OS.
         osVersion = try container.decode(String.self, forKey: .osVersion)
+            .split(separator: " ")
+            .map { SimulatorPaths.platformName(forRuntimePlatform: String($0)) }
+            .joined(separator: " ")
         createdAt = try container.decode(Date.self, forKey: .createdAt)
         includesCaches = try container.decode(Bool.self, forKey: .includesCaches)
         contents = try container.decodeIfPresent(SnapshotContents.self, forKey: .contents) ?? .everything
