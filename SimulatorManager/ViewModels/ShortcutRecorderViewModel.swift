@@ -61,6 +61,16 @@ class ShortcutRecorderViewModel {
         validationMessage = nil
     }
 
+    /// The keyboard went elsewhere, so the next key press is not meant for the recorder. Also called
+    /// when the capture view is taken away because recording ended, which leaves nothing to cancel.
+    func didLoseFocus() {
+        guard isRecording else {
+            return
+        }
+
+        cancelRecording()
+    }
+
     func clearShortcut() {
         cancelRecording()
         settings.updateGlobalShortcut(nil)
