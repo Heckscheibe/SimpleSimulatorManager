@@ -238,6 +238,13 @@ public class DeviceManager: ObservableObject, DeviceManaging, @unchecked Sendabl
             }
         }
 
+        // The apps that never made the list, or fell off its end, take the places that came free.
+        let removedKeys = Set(changes.filter { $0.changeType == .removed }.map(RecentApps.key))
+        if !removedKeys.isEmpty {
+            let installedApps = RecentApps.installed(on: devicesPublisher.value).filter { !removedKeys.contains(RecentApps.key(for: $0)) }
+            currentInstalledApps = RecentApps.filling(currentInstalledApps, from: installedApps)
+        }
+
         // Sort by timestamp (most recent first)
         currentInstalledApps.sort { $0.timestamp > $1.timestamp }
 
