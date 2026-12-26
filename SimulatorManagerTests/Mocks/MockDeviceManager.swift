@@ -52,6 +52,7 @@ class MockDeviceManager: DeviceManaging {
     private(set) var lastHidesTestRunnerApps: Bool?
 
     var lastUpdatedDevice: Device?
+    private(set) var refreshedUdids: [String] = []
     var lastQueriedUdid: String?
     var lastAddedChanges: [AppChange] = []
     
@@ -126,6 +127,7 @@ class MockDeviceManager: DeviceManaging {
     func refreshDevice(_ device: Device) async -> Device? {
         refreshDeviceCalled = true
         lastUpdatedDevice = device
+        refreshedUdids.append(device.udid)
 
         // Update the device in mock data
         if let index = mockDevices.firstIndex(where: { $0.udid == device.udid }) {

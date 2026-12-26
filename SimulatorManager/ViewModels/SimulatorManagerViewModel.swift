@@ -51,6 +51,15 @@ class SimulatorManagerViewModel: ContainerShortcutHandling {
         }
     }
 
+    /// Rescans the simulators that are not off, so what their apps wrote since the last scan is
+    /// offered: the app folders are watched for installs only, and an app often writes its first
+    /// preferences long after it was installed.
+    func refreshRunningSimulators() async {
+        for device in devices where device.state != .off {
+            await deviceManager.refreshDevice(device)
+        }
+    }
+
     func makeDeviceViewModel(for device: Device) -> DeviceViewModel {
         if let existingViewModel = deviceViewModels[device.udid] {
             existingViewModel.device = device
