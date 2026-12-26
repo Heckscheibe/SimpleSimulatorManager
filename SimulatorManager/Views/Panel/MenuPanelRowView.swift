@@ -79,8 +79,8 @@ struct MenuPanelRowView: View {
 /// row draws instead lets everything but those two rows be skipped.
 ///
 /// The closures are deliberately left out. They close over view models by reference and over the
-/// node, whose identity and drawn fields are compared, so one kept from an earlier pass still does the
-/// right thing — the same reasoning the flyout signature in ``MenuFlyoutController`` relies on.
+/// node, whose identity, drawn fields and revision are compared, so one kept from an earlier pass still
+/// does the right thing — the same reasoning the flyout signature in ``MenuFlyoutController`` relies on.
 extension MenuPanelRowView: Equatable {
     nonisolated static func == (lhs: MenuPanelRowView, rhs: MenuPanelRowView) -> Bool {
         lhs.appearance == rhs.appearance
@@ -106,6 +106,7 @@ private extension MenuPanelRowView {
         let isDestructive: Bool
         let actionTitles: [String]
         let age: AppInstallAge?
+        let revision: String?
         let isSelected: Bool
         let isAwaitingConfirmation: Bool
 
@@ -126,6 +127,7 @@ private extension MenuPanelRowView {
             isDestructive = node.isDestructive
             actionTitles = node.actions.map(\.title)
             age = node.age
+            revision = node.revision
             self.isSelected = isSelected
             self.isAwaitingConfirmation = isAwaitingConfirmation
         }

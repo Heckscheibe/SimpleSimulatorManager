@@ -225,11 +225,8 @@ public class DeviceManager: ObservableObject, DeviceManaging, @unchecked Sendabl
             let appKey = RecentApps.key(for: change)
 
             switch change.changeType {
-            case .installed:
-                // Add the new installation
-                currentInstalledApps.append(change)
-            case .updated:
-                // Remove the app if it exists, then add the updated version
+            case .installed, .updated:
+                // Replace the app if it exists, so the list never holds it twice
                 currentInstalledApps.removeAll { RecentApps.key(for: $0) == appKey }
                 currentInstalledApps.append(change)
             case .removed:

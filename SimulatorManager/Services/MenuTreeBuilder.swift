@@ -90,9 +90,9 @@ extension MenuTreeBuilder {
     }
 
     private func recentAppNode(for appChange: AppChange) -> MenuNode {
-        // `AppChange` carries a timestamp in its own identity precisely because bundle identifier
-        // plus UDID is not unique in the recent-apps list, so reuse it rather than reintroducing
-        // the collision here.
+        // The identity leaves out everything a rebuild changes, so the open submenu and the selection
+        // survive one. The revision carries it instead, because a reinstall moves the app's folders
+        // and the rows on screen have to open the new ones.
         let identifier = "recentApp.\(appChange.id)"
         let age = installAge(for: appChange.app,
                              changeType: appChange.replacedBundle ? appChange.changeType : nil)
@@ -107,6 +107,7 @@ extension MenuTreeBuilder {
                                                 identifierPrefix: identifier)
                             + snapshotNodes(for: appChange.app, on: appChange.device, identifierPrefix: identifier)
                             + ageNodes(for: appChange.app, age: age, identifierPrefix: identifier))
+            .withRevision("\(appChange.app.installIdentifier)-\(appChange.app.appDocumentsFolderURL?.path ?? "")")
     }
 }
 

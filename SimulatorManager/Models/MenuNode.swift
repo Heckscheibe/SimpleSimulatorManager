@@ -57,7 +57,11 @@ struct MenuNode: Identifiable {
     let onEnter: (@MainActor () -> Void)?
     /// How long ago the app this row represents was installed, for app rows only.
     let age: AppInstallAge?
-    let kind: Kind
+    private(set) var kind: Kind
+    /// Which version of the thing behind the row its actions work on, for a row that keeps its
+    /// identity while that is replaced. Nothing draws it, but a row on screen is only rebuilt when
+    /// something about it differs, and one that is not keeps the actions of the version before.
+    private(set) var revision: String?
     /// What VoiceOver reads instead of `title`, for a row whose title only makes sense next to the
     /// app and device its submenu hangs off — "Save Snapshot to Folder…" for every app otherwise.
     var accessibilityTitle: String?
@@ -154,6 +158,18 @@ extension MenuNode {
         }
 
         return false
+    }
+
+    /// The same row, and everything below it, marked with the version its actions work on.
+    func withRevision(_ revision: String) -> MenuNode {
+        var node = self
+        node.revision = revision
+
+        if case let .submenu(children) = kind {
+            node.kind = .submenu(children.map { $0.withRevision(revision) })
+        }
+
+        return node
     }
 }
 

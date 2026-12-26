@@ -251,7 +251,8 @@ private extension MenuFlyoutController {
 
     /// Everything about a level that changes what its window looks like or where it sits. The
     /// actions' closures are left out on purpose: they close over view models by reference, so a
-    /// row keeps doing the right thing without the window being rebuilt to hear about it. Their
+    /// row keeps doing the right thing without the window being rebuilt to hear about it. What they
+    /// hold by value is the node's revision, which is covered. Their
     /// titles are not, because a row gaining or losing an action is a change to the row.
     ///
     /// Internal rather than private so a test can pin what it covers.
@@ -277,6 +278,7 @@ private extension MenuFlyoutController {
             // An age moves with the clock and with the preferences while a flyout is open; leaving it
             // out kept the old text on screen until the flyout was closed and opened again.
             hasher.combine(node.age)
+            hasher.combine(node.revision)
         }
 
         return hasher.finalize()

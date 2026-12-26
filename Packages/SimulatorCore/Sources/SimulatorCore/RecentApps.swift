@@ -47,7 +47,7 @@ public enum RecentApps {
 
     /// Identifies an app on a specific device; an app installed on two devices is two entries.
     static func key(for change: AppChange) -> String {
-        "\(change.app.bundleIdentifier)-\(change.device.udid)"
+        change.id
     }
 
     private static func removingDuplicates(from changes: [AppChange]) -> [AppChange] {
