@@ -72,14 +72,20 @@ private final class Recorder {
                           defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView: ShortcutRecorderView(viewModel: viewModel))
-        window.orderBack(nil)
     }
 
     /// Returns once the capture view has the keyboard.
+    ///
+    /// The window never goes on screen, and its layout is forced: SwiftUI adds the capture view when it
+    /// next updates, and it does not update a window that others cover while the Mac is in use.
     func startRecording() async throws {
         let idleResponder = window.firstResponder
         viewModel.startRecording()
-        await waitUntil { self.window.firstResponder !== idleResponder }
+        await waitUntil {
+            window.contentView?.layoutSubtreeIfNeeded()
+
+            return window.firstResponder !== idleResponder
+        }
         try #require(window.firstResponder !== idleResponder)
         try #require(viewModel.isRecording)
     }
