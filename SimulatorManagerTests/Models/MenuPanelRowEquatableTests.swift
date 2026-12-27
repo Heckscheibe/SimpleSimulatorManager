@@ -40,6 +40,14 @@ struct MenuPanelRowEquatableTests {
         #expect(Self.row(Self.submenu(title: "iPhone 16 Pro")) != Self.row(Self.submenu(title: "iPhone 16 Pro Max")))
     }
 
+    @Test("A row that looks the same but works on a newer installation is a change")
+    func newRevisionIsAChange() {
+        let node = Self.submenu(title: "Weather")
+
+        #expect(Self.row(node.withRevision("install-1")) == Self.row(node.withRevision("install-1")))
+        #expect(Self.row(node.withRevision("install-1")) != Self.row(node.withRevision("install-2")))
+    }
+
     @Test("A row that was disabled, or gained an action, is a change")
     func changedStateIsAChange() {
         let enabled = MenuNode.action(id: "erase", title: "Erase", isDestructive: true) {}

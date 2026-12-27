@@ -334,31 +334,6 @@ struct MenuTreeBuilderTests {
         #expect(prefs.children.titles == ["", "Copy Path", "Copy UserDefaults as JSON"])
     }
 
-    @Test("Two recent-apps entries for the same app on the same device stay two distinct rows")
-    func duplicateRecentAppsKeepDistinctIdentifiers() async throws {
-        let fixture = MenuTreeFixture()
-        defer { fixture.tearDown() }
-
-        // `DeviceManager.updateRecentApps` appends `.installed` changes without deduping, so the
-        // published list really can hold the same app twice for one device. Two rows sharing an
-        // identifier make `ForEach` misbehave and highlight both at once.
-        let device = TestDataHelpers.createMockDevice(udid: "device-1", name: "iPhone 16")
-        let app = TestDataHelpers.createMockApp(bundleIdentifier: "com.test.app", displayName: "App")
-        let now = Date()
-        await fixture.setRecentApps([
-            TestDataHelpers.createMockAppChange(app: app, device: device, timestamp: now),
-            TestDataHelpers.createMockAppChange(app: app, device: device, timestamp: now.addingTimeInterval(-60))
-        ])
-
-        let identifiers = fixture.makeBuilder()
-            .makeNodes()
-            .filter { $0.id.hasPrefix("recentApp.") }
-            .map(\.id)
-
-        try #require(identifiers.count == 2)
-        #expect(Set(identifiers).count == 2)
-    }
-
     @Test("Two containers sharing a bundle identifier stay two distinct rows")
     func appsSharingABundleIdentifierKeepDistinctIdentifiers() async throws {
         let fixture = MenuTreeFixture()

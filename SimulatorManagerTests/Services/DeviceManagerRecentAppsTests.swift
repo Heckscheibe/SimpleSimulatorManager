@@ -52,6 +52,21 @@ struct DeviceManagerRecentAppsTests {
         #expect(recorder.latest[0].timestamp == now)
     }
 
+    @Test("An installed change for an app already listed replaces its entry")
+    func reinstallsDoNotDuplicate() async {
+        let recorder = Recorder()
+        let device = TestDataHelpers.createMockDevice(udid: "device-1")
+        let now = Date()
+
+        recorder.manager.updateRecentApps([
+            makeChange(bundleIdentifier: "com.test.app", device: device, timestamp: now.addingTimeInterval(-300))
+        ])
+        recorder.manager.updateRecentApps([makeChange(bundleIdentifier: "com.test.app", device: device, timestamp: now)])
+        await drainMainQueue()
+
+        #expect(recorder.latest.map(\.timestamp) == [now])
+    }
+
     @Test("The same app on two simulators stays two entries")
     func theSameAppOnTwoDevicesIsNotDeduped() async {
         let recorder = Recorder()

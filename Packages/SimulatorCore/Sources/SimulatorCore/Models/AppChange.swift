@@ -59,7 +59,9 @@ public enum ChangeType: Sendable {
 // MARK: - Extensions
 
 extension AppChange: Identifiable {
+    /// The app on its simulator, which the recent-apps list has at most one entry for. The timestamp
+    /// is left out, so an entry stays the same one when its app is installed again.
     public var id: String {
-        "\(app.bundleIdentifier)-\(device.udid)-\(timestamp.timeIntervalSince1970)"
+        "\(app.bundleIdentifier)-\(device.udid)"
     }
 }
