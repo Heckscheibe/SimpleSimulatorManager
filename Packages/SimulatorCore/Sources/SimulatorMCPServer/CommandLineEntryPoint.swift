@@ -26,7 +26,12 @@ public extension SimulatorMCPServer {
                 writeToStandardError("Failed to start the MCP server: \(error.localizedDescription)")
                 return EXIT_FAILURE
             }
-            await server.waitUntilCompleted()
+            do {
+                try await server.waitUntilFinished()
+            } catch {
+                writeToStandardError("The MCP server stopped: \(error.localizedDescription)")
+                return EXIT_FAILURE
+            }
             return EXIT_SUCCESS
         case .version:
             writeToStandardError("\(executableName) \(version)")

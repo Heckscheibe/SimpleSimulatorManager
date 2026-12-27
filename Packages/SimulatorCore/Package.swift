@@ -13,8 +13,7 @@ let package = Package(
         .executable(name: "simple-simulator-mcp", targets: ["simple-simulator-mcp"])
     ],
     dependencies: [
-        // Pre-1.0: minor releases can break the API, so the version is pinned exactly.
-        .package(url: "https://github.com/modelcontextprotocol/swift-sdk.git", exact: "0.12.1")
+        .package(url: "https://github.com/modelcontextprotocol/swift-sdk.git", from: "1.0.0")
     ],
     targets: [
         .target(name: "SimulatorCore"),

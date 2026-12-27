@@ -25,7 +25,7 @@ struct EndToEndTests {
     private func withClient<T>(registry: ToolRegistry, _ body: (Client) async throws -> T) async throws -> T {
         let server = await SimulatorMCPServer.makeServer(registry: registry)
         let client = Client(name: "test-client", version: "1.0")
-        let (clientTransport, serverTransport) = await InMemoryTransport.createConnectedPair()
+        let (clientTransport, serverTransport) = await InMemoryTransport.makePair()
 
         // Torn down on every path, so a failing expectation inside `body` leaves no server running.
         do {
@@ -43,9 +43,8 @@ struct EndToEndTests {
     }
 
     private func callTool(_ client: Client, _ name: String, _ arguments: [String: Value]? = nil) async throws -> [String: Any] {
-        let (content, isError) = try await client.callTool(name: name, arguments: arguments)
-        let result = CallTool.Result(content: content, isError: isError)
-        #expect(isError != true, "\(name): \(result.text)")
+        let result = try await client.callTool(name: name, arguments: arguments)
+        #expect(!result.failed, "\(name): \(result.text)")
         return try result.json()
     }
 
@@ -59,6 +58,32 @@ struct EndToEndTests {
 
         #expect(names.count == 9)
         #expect(names.contains("shutdown_all_simulators"))
+    }
+
+    /// Codex declares objects under `capabilities.experimental`. Swift SDK 0.12.1 only decoded
+    /// strings there and answered `initialize` with an internal error.
+    @Test("A client with object-valued experimental capabilities can initialize", .timeLimit(.minutes(1)))
+    func objectValuedExperimentalCapabilities() async throws {
+        defer { simulators.remove() }
+
+        let server = await SimulatorMCPServer.makeServer(registry: simulators.registry())
+        let (client, serverTransport) = await InMemoryTransport.makePair()
+        try await server.start(transport: serverTransport)
+        try await client.connect()
+
+        try await client.send(Data("""
+        {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18",
+        "clientInfo":{"name":"codex-mcp-client","version":"1.0"},
+        "capabilities":{"experimental":{"codex/auth-change":{}}}}}
+        """.utf8))
+        var responses = await client.receive().makeAsyncIterator()
+        let response = try #require(try await responses.next())
+        let result = try JSONDecoder().decode(Response<Initialize>.self, from: response).result.get()
+
+        #expect(result.serverInfo.name == SimulatorMCPServer.name)
+
+        await client.disconnect()
+        await server.stop()
     }
 
     @Test("All flags list seventeen tools over the wire")
@@ -281,9 +306,7 @@ struct EndToEndTests {
                 "bundle_id": .string(Sample.appBundleId),
                 "domain": .string(Sample.suiteDomain)
             ])
-            return (CallTool.Result(content: app.content).text,
-                    CallTool.Result(content: group.content).text,
-                    CallTool.Result(content: domain.content).text)
+            return (app.text, group.text, domain.text)
         }
 
         let exporter = UserDefaultsExportService()
@@ -319,11 +342,11 @@ struct EndToEndTests {
     func gatedToolOverTheWire() async throws {
         defer { simulators.remove() }
 
-        let (content, isError) = try await withClient { client in
+        let result = try await withClient { client in
             try await client.callTool(name: "erase_all_simulators")
         }
 
-        #expect(isError == true)
-        #expect(CallTool.Result(content: content).text.contains("--allow-destructive"))
+        #expect(result.failed)
+        #expect(result.text.contains("--allow-destructive"))
     }
 }
