@@ -56,6 +56,23 @@ struct DeviceLoaderTests {
         #expect(DeviceLoader(devicesDirectoryURL: fixture.url).loadDeviceList().map(\.state) == [state])
     }
 
+    @Test("The last boot is read from lastUsedAt, which newer Xcodes write instead of lastBootedAt")
+    func deviceListReadsLastBootFromEitherKey() throws {
+        let fixture = try DeviceFixtureDirectory()
+        defer { fixture.remove() }
+
+        let booted = Date(timeIntervalSince1970: 1_750_000_000)
+        let used = Date(timeIntervalSince1970: 1_760_000_000)
+        try fixture.writeDevice(udid: iPhoneUDID, name: "Newer Xcode", lastUsedAt: used)
+        try fixture.writeDevice(udid: iPadUDID, name: "Older Xcode", lastBootedAt: booted)
+
+        let devices = DeviceLoader(devicesDirectoryURL: fixture.url)
+            .loadDeviceList()
+            .sorted { $0.udid < $1.udid }
+
+        #expect(devices.map(\.lastBootedAt) == [used, booted])
+    }
+
     @Test("Device list does not scan apps")
     func deviceListDoesNotScanApps() throws {
         let fixture = try DeviceFixtureDirectory()

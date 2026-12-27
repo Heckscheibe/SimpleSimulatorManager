@@ -13,6 +13,7 @@ public class Device: ObservableObject, DecodableURLContainer {
         case udid = "UDID"
         case name
         case lastBootedAt
+        case lastUsedAt
         case runtime
         case state
         case deviceType
@@ -58,7 +59,9 @@ public class Device: ObservableObject, DecodableURLContainer {
         
         udid = try container.decode(String.self, forKey: .udid)
         name = try container.decode(String.self, forKey: .name)
+        // Newer Xcodes write the time of the last boot as `lastUsedAt`.
         lastBootedAt = try container.decodeIfPresent(Date.self, forKey: .lastBootedAt)
+            ?? container.decodeIfPresent(Date.self, forKey: .lastUsedAt)
         let runtime = try container.decode(String.self, forKey: .runtime)
         let deviceType = try container.decode(String.self, forKey: .deviceType)
         state = try container.decode(DeviceState.self, forKey: .state)

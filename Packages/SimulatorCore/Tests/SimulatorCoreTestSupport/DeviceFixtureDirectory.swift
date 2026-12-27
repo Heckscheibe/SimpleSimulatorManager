@@ -59,7 +59,8 @@ public struct DeviceFixtureDirectory {
         deviceTypeIdentifier: String = DeviceTypeIdentifier.iPhone,
         runtime: String = "com.apple.CoreSimulator.SimRuntime.iOS-26-1",
         state: DeviceState = .off,
-        lastBootedAt: Date? = nil
+        lastBootedAt: Date? = nil,
+        lastUsedAt: Date? = nil
     ) throws {
         var plist: [String: Any] = [
             "UDID": udid,
@@ -69,6 +70,7 @@ public struct DeviceFixtureDirectory {
             "state": state.rawValue
         ]
         plist["lastBootedAt"] = lastBootedAt
+        plist["lastUsedAt"] = lastUsedAt
         try write(plist, to: deviceURL(udid: udid).appendingPathComponent(SimulatorPaths.devicePlistName))
     }
 
