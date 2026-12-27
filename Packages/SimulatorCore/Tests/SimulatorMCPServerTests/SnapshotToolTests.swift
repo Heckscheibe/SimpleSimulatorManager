@@ -262,6 +262,23 @@ struct SnapshotToolTests {
         #expect(warnings.contains { $0.contains("boom") })
     }
 
+    @Test("Preferences that could not be flushed are a warning on both capture and restore")
+    func reportsFailedPreferencesFlush() async throws {
+        defer { fixture.remove() }
+
+        let registry = fixture.registry()
+        fixture.appActions.setFlushError(NSError(domain: "ShellCommand", code: 1, userInfo: [NSLocalizedDescriptionKey: "boom"]))
+
+        let capture = try await registry.json("capture_snapshot", captureArguments)
+        let snapshot = try #require(capture["snapshot"] as? [String: Any])
+        let id = try #require(snapshot["id"] as? String)
+        let restore = try await registry.json("restore_snapshot", ["snapshot_id": .string(id)])
+
+        #expect((capture["warnings"] as? [String])?.contains { $0.contains("UserDefaults") && $0.contains("boom") } == true)
+        #expect(restore["restored"] as? Bool == true)
+        #expect((restore["warnings"] as? [String])?.contains { $0.contains("UserDefaults") && $0.contains("boom") } == true)
+    }
+
     @Test("A version mismatch writes nothing without accept_warnings, and restores with it")
     func restoreNeedsAcceptedWarnings() async throws {
         defer { fixture.remove() }

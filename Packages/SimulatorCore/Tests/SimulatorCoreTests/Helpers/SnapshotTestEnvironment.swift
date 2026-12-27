@@ -55,7 +55,8 @@ struct SnapshotTestEnvironment {
         shortVersion: String? = "1.2",
         buildVersion: String? = "34",
         osVersion: String = "iOS 26.1",
-        bundleIdentifier: String = SnapshotTestEnvironment.bundleIdentifier
+        bundleIdentifier: String = SnapshotTestEnvironment.bundleIdentifier,
+        isDeviceShutDown: Bool = false
     ) -> AppSnapshotTarget {
         AppSnapshotTarget(
             bundleIdentifier: bundleIdentifier,
@@ -66,7 +67,8 @@ struct SnapshotTestEnvironment {
             deviceName: target.deviceName,
             osVersion: osVersion,
             dataContainerURL: target.dataContainerURL,
-            appGroupContainers: target.appGroupContainers
+            appGroupContainers: target.appGroupContainers,
+            isDeviceShutDown: isDeviceShutDown
         )
     }
 

@@ -26,7 +26,11 @@ struct FakeSimctl {
             "list devices") exec cat devices.json ;;
             "list runtimes") exec cat runtimes.json ;;
             "runtime list") exec cat images.json ;;
-            *) echo "$*" >> commands.log ;;
+            *)
+                echo "$*" >> commands.log
+                [ -f refused.txt ] && echo "$*" | grep -qFf refused.txt && echo "refused" >&2 && exit 64
+                exit 0
+                ;;
         esac
         """
         try Data(script.utf8).write(to: URL(fileURLWithPath: launcherPath))
@@ -56,6 +60,11 @@ struct FakeSimctl {
     /// `simctl runtime list -j`, with images keyed by their identifier.
     func setRuntimeImages(_ images: [String: [String: Any]]) throws {
         try write(images, to: "images.json")
+    }
+
+    /// Makes every command containing `text` fail from now on. It is still recorded.
+    func refuseCommands(containing text: String) throws {
+        try Data("\(text)\n".utf8).write(to: directoryURL.appendingPathComponent("refused.txt"))
     }
 
     /// Makes `simctl list devices` fail from now on.

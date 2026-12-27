@@ -11,6 +11,9 @@ public final class MockSimulatorAppActionService: SimulatorAppActionServing, @un
     /// can prove the terminate happened before anything was copied.
     public private(set) var didTerminate = false
     private var outcome: AppTerminationOutcome = .terminated
+    private var flushedDevices: [String] = []
+    private var flushError: Error?
+    private var flushHandler: (@Sendable () throws -> Void)?
 
     public init() {}
 
@@ -20,6 +23,21 @@ public final class MockSimulatorAppActionService: SimulatorAppActionServing, @un
 
     public var lastTerminatedApp: (bundleIdentifier: String, deviceUdid: String)? {
         lock.withLock { terminatedApps.last }
+    }
+
+    /// The simulators whose preferences were flushed, in order.
+    public var flushedDeviceUdids: [String] {
+        lock.withLock { flushedDevices }
+    }
+
+    public func setFlushError(_ error: Error?) {
+        lock.withLock { flushError = error }
+    }
+
+    /// Runs while preferences are being flushed, so a test can look at, or change, what is on disk at
+    /// exactly that moment.
+    public func onFlushPreferences(_ handler: @escaping @Sendable () throws -> Void) {
+        lock.withLock { flushHandler = handler }
     }
 
     public func setError(_ error: Error?) {
@@ -48,5 +66,21 @@ public final class MockSimulatorAppActionService: SimulatorAppActionServing, @un
         }
 
         return outcome
+    }
+
+    public func flushPreferences(deviceUdid: String) async throws {
+        await Task.yield()
+
+        let (error, handler) = lock.withLock {
+            flushedDevices.append(deviceUdid)
+
+            return (flushError, flushHandler)
+        }
+
+        try handler?()
+
+        if let error {
+            throw error
+        }
     }
 }

@@ -27,6 +27,17 @@ public protocol SimulatorAppActionServing: AnyObject, Sendable {
     /// both already satisfy what the caller wanted and are reported as ``AppTerminationOutcome/notRunning``.
     @discardableResult
     func terminateApp(bundleIdentifier: String, deviceUdid: String) async throws -> AppTerminationOutcome
+
+    /// Makes the preferences service of a running simulator write what it holds to disk and forget it.
+    ///
+    /// `cfprefsd` keeps every app's UserDefaults in memory. It writes changes to disk seconds later,
+    /// and never notices when a preferences file is replaced underneath it: the app keeps reading the
+    /// old values, and the next write puts them back over the new file. Call it after stopping the
+    /// app, and before reading or replacing its preferences.
+    ///
+    /// Takes up to ten seconds when it was already called within the last ten, because the simulator
+    /// holds off restarting a service that often.
+    func flushPreferences(deviceUdid: String) async throws
 }
 
 public final class SimulatorAppActionService: SimulatorAppActionServing, Sendable {
@@ -47,13 +58,30 @@ public final class SimulatorAppActionService: SimulatorAppActionServing, Sendabl
         "invalid device state"
     ]
 
-    public init() {}
+    /// The preferences service of a simulator, by where its `launchctl` finds it: iOS runs it in the
+    /// user's domain, watchOS in the system one and refuses the other.
+    private static let preferencesServices = [
+        "user/foreground/com.apple.cfprefsd.xpc.daemon",
+        "system/com.apple.cfprefsd.xpc.daemon"
+    ]
+
+    private let launcherPath: String
+
+    public convenience init() {
+        self.init(launcherPath: "/usr/bin/xcrun")
+    }
+
+    init(launcherPath: String) {
+        self.launcherPath = launcherPath
+    }
 
     @discardableResult
     public func terminateApp(bundleIdentifier: String, deviceUdid: String) async throws -> AppTerminationOutcome {
+        let launcherPath = launcherPath
+
         do {
             let output = try await Self.workQueue.perform {
-                try Process.execute(command: "/usr/bin/xcrun",
+                try Process.execute(command: launcherPath,
                                     arguments: ["simctl", "terminate", deviceUdid, bundleIdentifier],
                                     timeout: SimctlTimeout.terminate)
             }
@@ -70,6 +98,32 @@ public final class SimulatorAppActionService: SimulatorAppActionServing, Sendabl
 
             return .notRunning
         }
+    }
+
+    public func flushPreferences(deviceUdid: String) async throws {
+        let launcherPath = launcherPath
+
+        try await Self.workQueue.perform {
+            var failure: Error?
+
+            for service in Self.preferencesServices {
+                do {
+                    // `-k` ends the running service with a signal it handles by saving first.
+                    try Process.execute(command: launcherPath,
+                                        arguments: ["simctl", "spawn", deviceUdid, "launchctl", "kickstart", "-k", service],
+                                        timeout: SimctlTimeout.flushPreferences)
+                    return
+                } catch {
+                    failure = error
+                }
+            }
+
+            if let failure {
+                throw failure
+            }
+        }
+
+        os_log("Saved and cleared the preferences cache of %{public}@", deviceUdid)
     }
 
     static func isBenignTerminationFailure(_ error: Error) -> Bool {

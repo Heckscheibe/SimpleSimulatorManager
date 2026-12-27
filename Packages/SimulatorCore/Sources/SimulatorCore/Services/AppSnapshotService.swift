@@ -188,14 +188,18 @@ public final class AppSnapshotService: AppSnapshotting {
             try await Self.workQueue.perform { try Self.checkCapturable(target, scope: scope) }
         }
 
-        let termination = terminatingApp ? await terminate(target) : .notRequested
+        let preparation = terminatingApp
+            ? await stopApp(target, contents: contents)
+            : Preparation(termination: .notRequested)
         let snapshot = try await capture(target,
                                          label: label,
                                          scope: scope,
                                          isSafetySnapshot: false,
                                          progress: progress)
 
-        return SnapshotCapture(snapshot: snapshot, termination: termination)
+        return SnapshotCapture(snapshot: snapshot,
+                               termination: preparation.termination,
+                               preferencesFailure: preparation.preferencesFailure)
     }
 
     // MARK: - Restore
@@ -235,7 +239,7 @@ public final class AppSnapshotService: AppSnapshotting {
 
         // Restoring underneath a running app leaves it holding stale, possibly WAL-inconsistent
         // state, and it may write its in-memory copy back over the restored files on exit.
-        let termination = await terminate(target)
+        let preparation = await stopApp(target, contents: manifest.contents)
 
         // Taken after the terminate, so the undo point is the same settled state the restore
         // overwrites rather than one captured from under a live app.
@@ -296,7 +300,9 @@ public final class AppSnapshotService: AppSnapshotting {
 
         await pruneSafetySnapshots(of: target.bundleIdentifier, keeping: [safetySnapshot.id, plan.snapshot.id])
 
-        return SnapshotRestore(safetySnapshot: safetySnapshot, termination: termination)
+        return SnapshotRestore(safetySnapshot: safetySnapshot,
+                               termination: preparation.termination,
+                               preferencesFailure: preparation.preferencesFailure)
     }
 
     // MARK: - Diff
@@ -345,6 +351,35 @@ public final class AppSnapshotService: AppSnapshotting {
 // MARK: - Capture
 
 private extension AppSnapshotService {
+    /// What was done before an app's files are read or replaced.
+    struct Preparation {
+        let termination: AppTermination
+        var preferencesFailure: String?
+    }
+
+    /// Stops the app, then has the simulator write the preferences it still holds in memory to disk
+    /// and forget them. In that order, because a running app would fill that memory again.
+    ///
+    /// Without the second step a capture misses what the app set last, and restored preferences are
+    /// ignored and then overwritten. See ``SimulatorAppActionServing/flushPreferences(deviceUdid:)``.
+    func stopApp(_ target: AppSnapshotTarget, contents: SnapshotContents) async -> Preparation {
+        let termination = await terminate(target)
+
+        guard contents.includes(.userDefaults), !target.isDeviceShutDown else {
+            return Preparation(termination: termination)
+        }
+
+        do {
+            try await appActionService.flushPreferences(deviceUdid: target.deviceUDID)
+
+            return Preparation(termination: termination)
+        } catch {
+            os_log("Could not flush the preferences of %{public}@: %{public}@", target.deviceUDID, error.localizedDescription)
+
+            return Preparation(termination: termination, preferencesFailure: error.localizedDescription)
+        }
+    }
+
     /// Reported rather than fatal: refusing to capture or restore because the app could not be
     /// stopped would block the common case where the device is not even booted.
     func terminate(_ target: AppSnapshotTarget) async -> AppTermination {
@@ -357,6 +392,11 @@ private extension AppSnapshotService {
                 return .notRunning
             }
         } catch {
+            // `simctl` words this differently from one Xcode to the next, so the text cannot decide it.
+            guard !target.isDeviceShutDown else {
+                return .notRunning
+            }
+
             os_log("Could not terminate %{public}@: %{public}@", target.bundleIdentifier, error.localizedDescription)
 
             return .failed(message: error.localizedDescription)

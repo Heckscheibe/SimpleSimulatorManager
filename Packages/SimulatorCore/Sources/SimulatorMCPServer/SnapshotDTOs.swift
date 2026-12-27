@@ -58,14 +58,23 @@ public struct SnapshotCaptureDTO: Codable, Sendable, Equatable {
         snapshot = SnapshotDTO(snapshot: capture.snapshot)
         appTermination = capture.termination.identifier
 
+        var warnings: [String] = []
+
         switch capture.termination {
         case .terminated, .notRunning:
-            warnings = []
+            break
         case .notRequested:
-            warnings = ["The app was left running, so a database it was writing to may have been captured mid-write."]
+            warnings.append("The app was left running, so a database it was writing to may have been captured mid-write.")
         case let .failed(message):
-            warnings = ["The app could not be terminated (\(message)), so a database it was writing to may have been captured mid-write."]
+            warnings.append("The app could not be terminated (\(message)), so a database it was writing to may have been captured mid-write.")
         }
+
+        if let preferencesFailure = capture.preferencesFailure {
+            warnings.append("The simulator could not be made to save its UserDefaults first (\(preferencesFailure)), "
+                + "so values the app set just before it was stopped may be missing.")
+        }
+
+        self.warnings = warnings
     }
 }
 
