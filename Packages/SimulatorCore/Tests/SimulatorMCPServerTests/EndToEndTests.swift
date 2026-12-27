@@ -243,6 +243,26 @@ struct EndToEndTests {
         #expect(order.first == "\(Sample.appBundleId)@\(Sample.iPhoneUdid)")
     }
 
+    @Test("A UI test runner takes no place in list_recent_apps, and list_apps still has it")
+    func recentAppsLeaveOutTestRunners() async throws {
+        defer { simulators.remove() }
+
+        // Installed after every app in the fixture, as `xcodebuild test` does.
+        let runnerId = "\(Sample.appBundleId)UITests.xctrunner"
+        try simulators.fixture.writeApp(bundleIdentifier: runnerId,
+                                        name: "NotesUITests-Runner",
+                                        onDeviceWithUdid: Sample.iPhoneUdid,
+                                        modifiedAt: Sample.newerChange.addingTimeInterval(60))
+
+        let recent = try await withClient { try await callTool($0, "list_recent_apps", ["limit": 1]) }
+        let installed = try await withClient { try await callTool($0, "list_apps", ["udid": .string(Sample.iPhoneUdid)]) }
+        let recentApps = try #require(recent["recentApps"] as? [[String: Any]])
+        let apps = try #require(installed["apps"] as? [[String: Any]])
+
+        #expect(recentApps.map { ($0["app"] as? [String: Any])?["bundleIdentifier"] as? String } == [Sample.appBundleId])
+        #expect(apps.contains { $0["bundleIdentifier"] as? String == runnerId })
+    }
+
     @Test("read_user_defaults returns exactly the menu's export for an app and for an app group")
     func readUserDefaultsMatchesExport() async throws {
         defer { simulators.remove() }

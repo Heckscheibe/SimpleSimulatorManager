@@ -128,7 +128,7 @@ private extension SimulatorTool {
         case .listAppGroups:
             "Lists the app groups on one simulator with their shared container folder and UserDefaults domains."
         case .listRecentApps:
-            "Lists the most recently installed or updated apps across all simulators, newest first, one entry per app and simulator — the same list the menu bar app shows."
+            "Lists the most recently installed or updated apps across all simulators, newest first, one entry per app and simulator — the list the menu bar app shows by default. UI test runners are left out; list_apps has them."
         case .listCleanupCandidates:
             "Lists simulators and simulator folders that can be cleaned up (missing runtime or device type, unavailable, orphaned or unreadable), with reasons and disk usage. Each id can be passed to delete_cleanup_candidate."
         case .shutdownAllSimulators:

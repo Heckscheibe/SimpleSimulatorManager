@@ -172,8 +172,9 @@ public struct SimulatorQueryService: SimulatorQuerying {
 
     public func recentApps(limit: Int) async throws -> [RecentAppDTO] {
         try await Self.workQueue.perform { [self] in
-            // The menu's list first, then its head, so a limit never reorders or re-dedupes it.
-            try RecentApps.initial(from: loadAllDevicesWithoutAppGroups().initialAppChanges)
+            // The menu's list first, then its head, so a limit never reorders or re-dedupes it. Every
+            // UI test run installs its runner again, which would put it above the app it tested.
+            try RecentApps.initial(from: loadAllDevicesWithoutAppGroups().initialAppChanges, hidingTestRunners: true)
                 .prefix(limit)
                 .map(RecentAppDTO.init(appChange:))
         }
