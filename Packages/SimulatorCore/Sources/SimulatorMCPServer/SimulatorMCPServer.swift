@@ -33,13 +33,33 @@ public enum SimulatorMCPServer {
     builds is not part of this server: use xcodebuild and simctl.
     """
 
+    /// The instructions for this run. A gated tool is not listed, so without naming it here an agent
+    /// could not tell the user that it exists or how to enable it.
+    static func instructions(for options: ServerOptions) -> String {
+        let disabled = SimulatorTool.allCases.filter { !$0.gate.isOpen(for: options) }
+
+        guard !disabled.isEmpty else {
+            return instructions
+        }
+
+        let flags = [ServerOptions.allowUserDefaultsFlag, ServerOptions.allowSnapshotsFlag, ServerOptions.allowDestructiveFlag]
+        let notes = flags.compactMap { flag -> String? in
+            let names = disabled.filter { $0.gate.flag == flag }.map(\.rawValue)
+            return names.isEmpty ? nil : "\(names.joined(separator: ", ")) (\(flag))"
+        }
+
+        return instructions + "\n\nSwitched off in this run, with the launch argument that enables each: "
+            + notes.joined(separator: "; ") + ". The user can add it to this server's entry in the MCP client's "
+            + "configuration; Simple Simulator Manager's settings show that configuration."
+    }
+
     /// A server with the tool handlers registered, ready for `start(transport:)`.
     public static func makeServer(registry: ToolRegistry) async -> Server {
         let server = Server(
             name: name,
             version: version,
             title: "Simple Simulator Manager",
-            instructions: instructions,
+            instructions: instructions(for: registry.options),
             capabilities: .init(tools: .init(listChanged: false))
         )
 

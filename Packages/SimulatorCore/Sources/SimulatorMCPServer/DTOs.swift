@@ -35,17 +35,22 @@ public struct AppDTO: Codable, Sendable, Equatable {
     /// `iOS`, `watchOS` or `tvOS`.
     public let kind: String
     public let contentModifiedAt: Date?
-    /// The domains the menu offers for "Copy UserDefaults as JSON", in the same order.
+    /// Domains the menu offers for "Copy UserDefaults as JSON": as many as the ``DomainSelection``
+    /// allows, the app's own first.
     public let userDefaultsDomains: [String]
+    /// How many domains there are in all, listed or not.
+    public let userDefaultsDomainCount: Int
     /// Whether an iOS app embeds a watch app; always false for a watch app itself.
     public let hasWatchApp: Bool
     public let companionBundleIdentifier: String?
 
-    public init(app: any SimulatorApp) {
+    public init(app: any SimulatorApp, domains: DomainSelection = DomainSelection()) {
         bundleIdentifier = app.bundleIdentifier
         name = app.displayName
         contentModifiedAt = app.contentModifiedAt
-        userDefaultsDomains = app.exportableUserDefaultsDomains
+        let allDomains = app.exportableUserDefaultsDomains
+        userDefaultsDomains = domains.domains(from: allDomains, ownDomain: app.bundleIdentifier)
+        userDefaultsDomainCount = allDomains.count
 
         // Discovery picks the type from the platform the bundle was built for.
         let watchApp = app as? SimulatorWatchOSApp
@@ -73,15 +78,18 @@ public struct AppGroupDTO: Codable, Sendable, Equatable {
     /// Only present once something wrote preferences into the group, like the menu item.
     public let preferencesFolder: String?
     public let userDefaultsDomains: [String]
+    public let userDefaultsDomainCount: Int
 
-    public init(appGroup: AppGroup) {
+    public init(appGroup: AppGroup, domains: DomainSelection = DomainSelection()) {
         identifier = appGroup.identifier
         name = appGroup.name
         groupFolder = AppGroupShortcut.groupFolder.url(for: appGroup)?.path
         preferencesFolder = AppGroupShortcut.available(for: appGroup).contains(.userDefaults)
             ? AppGroupShortcut.userDefaults.url(for: appGroup)?.path
             : nil
-        userDefaultsDomains = appGroup.exportableUserDefaultsDomains
+        let allDomains = appGroup.exportableUserDefaultsDomains
+        userDefaultsDomains = domains.domains(from: allDomains, ownDomain: appGroup.identifier)
+        userDefaultsDomainCount = allDomains.count
     }
 }
 
@@ -109,7 +117,7 @@ public struct AppContainersDTO: Codable, Sendable, Equatable {
         preferencesFolder = AppContainerShortcut.available(for: app).contains(.userDefaults)
             ? AppContainerShortcut.userDefaults.url(for: app)?.path
             : nil
-        self.appGroups = appGroups.map(AppGroupDTO.init(appGroup:))
+        self.appGroups = appGroups.map { AppGroupDTO(appGroup: $0) }
     }
 }
 

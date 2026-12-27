@@ -64,6 +64,9 @@ public enum SimulatorTool: String, CaseIterable, Sendable {
 
     enum Argument {
         static let platform = "platform"
+        static let name = "name"
+        static let maxDomains = "max_domains"
+        static let domainFilter = "domain_filter"
         static let state = "state"
         static let udid = "udid"
         static let bundleId = "bundle_id"
@@ -118,23 +121,23 @@ private extension SimulatorTool {
     var description: String {
         switch self {
         case .listDevices:
-            "Lists the local Apple simulators (iOS, iPadOS, watchOS, tvOS, visionOS) with UDID, name, platform, OS version, state, last boot date and device folder. Optionally filtered by platform or state."
+            "Lists the local Apple simulators (iOS, iPadOS, watchOS, tvOS, visionOS) with UDID, name, platform, OS version, state, last boot date and device folder. Filter by platform, state or name to keep the result short."
         case .listApps:
-            "Lists the apps installed on one simulator: bundle identifier, name, kind (iOS, watchOS or tvOS), when its content last changed and the UserDefaults domains it wrote."
+            "Lists the apps installed on one simulator: bundle identifier, name, kind (iOS, watchOS or tvOS), when its content last changed and the UserDefaults domains it wrote: userDefaultsDomainCount says how many there are, userDefaultsDomains lists the first max_domains of them."
         case .findApp:
             "Finds every simulator that has the app with the given bundle identifier installed."
         case .getAppContainers:
             "Returns the absolute folder paths of an app on one simulator: data container (sandbox root holding Documents, Library and tmp), bundle container, .app bundle, Library/Preferences, plus its app groups' shared containers."
         case .listAppGroups:
-            "Lists the app groups on one simulator with their shared container folder and UserDefaults domains."
+            "Lists the app groups on one simulator with their shared container folder and UserDefaults domains (the first max_domains, with the total in userDefaultsDomainCount)."
         case .listRecentApps:
             "Lists the most recently installed or updated apps across all simulators, newest first, one entry per app and simulator — the list the menu bar app shows by default. UI test runners are left out; list_apps has them."
         case .listCleanupCandidates:
             "Lists simulators and simulator folders that can be cleaned up (missing runtime or device type, unavailable, orphaned or unreadable), with reasons and disk usage. Each id can be passed to delete_cleanup_candidate."
         case .shutdownAllSimulators:
-            "Shuts down every running simulator. No data is lost."
+            "Shuts down every running simulator, including ones Xcode, other tools or other agents are using. No data is lost, but whatever runs on them stops."
         case .readUserDefaults:
-            "Returns the UserDefaults an app or app group wrote, as JSON keyed by defaults domain — the same document as the menu's \"Copy UserDefaults as JSON\". Pass exactly one of bundle_id or app_group_id. May contain tokens or personal data."
+            "Returns the UserDefaults an app or app group wrote, as JSON keyed by defaults domain — the same document as the menu's \"Copy UserDefaults as JSON\". Pass exactly one of bundle_id or app_group_id. May contain tokens or personal data. Reads the files on disk, which a running simulator writes a few seconds late. Every domain together is refused over 100,000 characters; pass domain then."
         case .eraseDevice:
             "Shuts down one simulator and erases all its content and settings. Cannot be undone."
         case .eraseAllSimulators:
@@ -159,10 +162,19 @@ private extension SimulatorTool {
         case .listDevices:
             Self.schema([
                 Argument.platform: Self.stringProperty("Only simulators of this platform.", choices: SimulatorPlatform.allIdentifiers),
-                Argument.state: Self.stringProperty("Only simulators in this state.", choices: DeviceState.allIdentifiers)
+                Argument.state: Self.stringProperty("Only simulators in this state.", choices: DeviceState.allIdentifiers),
+                Argument.name: Self.stringProperty("Only simulators whose name contains this, ignoring case.")
             ])
         case .listApps, .listAppGroups:
-            Self.schema([Argument.udid: Self.udidProperty], required: [Argument.udid])
+            Self.schema([
+                Argument.udid: Self.udidProperty,
+                Argument.maxDomains: .object([
+                    "type": "integer",
+                    "minimum": .int(0),
+                    "description": .string("Most UserDefaults domains to list per entry. Defaults to \(DomainSelection.defaultLimit).")
+                ]),
+                Argument.domainFilter: Self.stringProperty("Only list UserDefaults domains containing this, ignoring case.")
+            ], required: [Argument.udid])
         case .findApp:
             Self.schema([Argument.bundleId: Self.bundleIdProperty], required: [Argument.bundleId])
         case .getAppContainers:

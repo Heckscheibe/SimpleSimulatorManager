@@ -21,6 +21,7 @@ public enum SimulatorQueryError: LocalizedError, Equatable {
     case unknownApp(bundleIdentifier: String, udid: String?)
     case unknownAppGroup(identifier: String, udid: String)
     case unknownUserDefaultsDomain(domain: String, available: [String])
+    case userDefaultsTooLarge(subject: String, characters: Int, domainCount: Int, examples: [String])
     case noUserDefaults(subject: String)
     case unknownCleanupCandidate(id: String)
     case unknownSnapshot(id: String)
@@ -39,7 +40,11 @@ public enum SimulatorQueryError: LocalizedError, Equatable {
         case let .unknownAppGroup(identifier, udid):
             "No app group \(identifier) exists on simulator \(udid). Call list_app_groups for valid identifiers."
         case let .unknownUserDefaultsDomain(domain, available):
-            "No UserDefaults domain \(domain) exists in this container. Available domains: \(available.joined(separator: ", "))."
+            "No UserDefaults domain \(domain) exists in this container. Available domains: \(Self.preview(available))."
+        case let .userDefaultsTooLarge(subject, characters, domainCount, examples):
+            "The UserDefaults of \(subject) come to \(characters) characters across \(domainCount) domains, more than one result "
+                + "can carry. Pass domain to read one, for example \(examples.joined(separator: ", ")). "
+                + "list_apps and list_app_groups find others with domain_filter."
         case let .noUserDefaults(subject):
             "\(subject) has not written any UserDefaults yet."
         case let .unknownCleanupCandidate(id):
@@ -50,16 +55,23 @@ public enum SimulatorQueryError: LocalizedError, Equatable {
             "\(bundleIdentifier) on simulator \(udid) has no data container to snapshot. Launch it once so the simulator creates one."
         }
     }
+
+    private static func preview(_ domains: [String]) -> String {
+        let shown = domains.prefix(DomainSelection.defaultLimit)
+        let rest = domains.count - shown.count
+
+        return shown.joined(separator: ", ") + (rest > 0 ? ", and \(rest) more" : "")
+    }
 }
 
 /// Everything the tools need, as one async façade. A protocol so the tool layer can be tested
 /// without simulators on disk.
 public protocol SimulatorQuerying: Sendable {
     func devices() async throws -> [DeviceDTO]
-    func apps(onDeviceWithUdid udid: String) async throws -> [AppDTO]
+    func apps(onDeviceWithUdid udid: String, domains: DomainSelection) async throws -> [AppDTO]
     func installations(ofBundleIdentifier bundleIdentifier: String) async throws -> [AppInstallationDTO]
     func containers(ofBundleIdentifier bundleIdentifier: String, onDeviceWithUdid udid: String) async throws -> AppContainersDTO
-    func appGroups(onDeviceWithUdid udid: String) async throws -> [AppGroupDTO]
+    func appGroups(onDeviceWithUdid udid: String, domains: DomainSelection) async throws -> [AppGroupDTO]
     func recentApps(limit: Int) async throws -> [RecentAppDTO]
     func cleanupCandidates() async throws -> [CleanupCandidateDTO]
     func userDefaultsJSON(of subject: UserDefaultsSubject, onDeviceWithUdid udid: String, domain: String?) async throws -> String
@@ -80,6 +92,10 @@ public protocol SimulatorQuerying: Sendable {
 /// It loads from disk on every call instead of keeping state: the server is short-lived, the
 /// simulators change underneath it, and `DeviceManager`'s publishers belong to the app.
 public struct SimulatorQueryService: SimulatorQuerying {
+    /// The longest export of every domain `read_user_defaults` returns. A single domain asked for
+    /// by name is returned whatever its size.
+    static let maxUserDefaultsExportCharacters = 100_000
+
     private let deviceLoader: DeviceLoader
     private let appDiscoveryService: AppDiscoveryService
     private let userDefaultsExporter: any UserDefaultsExporting
@@ -121,12 +137,12 @@ public struct SimulatorQueryService: SimulatorQuerying {
         }
     }
 
-    public func apps(onDeviceWithUdid udid: String) async throws -> [AppDTO] {
+    public func apps(onDeviceWithUdid udid: String, domains: DomainSelection) async throws -> [AppDTO] {
         try await Self.workQueue.perform { [self] in
             try loadDevice(withUdid: udid, includingAppGroups: false)
                 .apps
                 .sorted(by: Self.appOrder)
-                .map(AppDTO.init(app:))
+                .map { AppDTO(app: $0, domains: domains) }
         }
     }
 
@@ -161,12 +177,12 @@ public struct SimulatorQueryService: SimulatorQuerying {
         }
     }
 
-    public func appGroups(onDeviceWithUdid udid: String) async throws -> [AppGroupDTO] {
+    public func appGroups(onDeviceWithUdid udid: String, domains: DomainSelection) async throws -> [AppGroupDTO] {
         try await Self.workQueue.perform { [self] in
             try loadDevice(withUdid: udid)
                 .appGroups
                 .sorted { $0.identifier < $1.identifier }
-                .map(AppGroupDTO.init(appGroup:))
+                .map { AppGroupDTO(appGroup: $0, domains: domains) }
         }
     }
 
@@ -226,9 +242,21 @@ public struct SimulatorQueryService: SimulatorQuerying {
                 throw SimulatorQueryError.unknownUserDefaultsDomain(domain: domain, available: domains)
             }
 
-            return try userDefaultsExporter.exportJSON(fromPreferencesDirectoryAt: preferencesURL,
-                                                       ownDomain: ownDomain,
-                                                       domain: domain)
+            let json = try userDefaultsExporter.exportJSON(fromPreferencesDirectoryAt: preferencesURL,
+                                                           ownDomain: ownDomain,
+                                                           domain: domain)
+
+            if domain == nil, json.count > Self.maxUserDefaultsExportCharacters {
+                let exported = UserDefaultsDomain.appDomains(in: domains, ownDomain: ownDomain)
+                throw SimulatorQueryError.userDefaultsTooLarge(
+                    subject: subjectName,
+                    characters: json.count,
+                    domainCount: exported.count,
+                    examples: DomainSelection(limit: 3).domains(from: exported, ownDomain: ownDomain)
+                )
+            }
+
+            return json
         }
     }
 
