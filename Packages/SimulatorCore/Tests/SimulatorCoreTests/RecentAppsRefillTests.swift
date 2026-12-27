@@ -24,8 +24,7 @@ struct RecentAppsRefillTests {
         try #require(Self.identifiers(manager) == (5 ..< 25).reversed().map { "com.example.app\($0)" })
 
         for app in apps[22 ..< 25] {
-            try FileManager.default.removeItem(at: app.dataContainerURL)
-            try FileManager.default.removeItem(at: app.bundleURL.deletingLastPathComponent())
+            try Self.uninstall(app)
         }
         let device = try #require(manager.getDevice(withUdid: Self.busyUdid))
         await manager.refreshDevice(device)
@@ -57,19 +56,38 @@ struct RecentAppsRefillTests {
         defer { fixture.remove() }
 
         try fixture.writeDevice(udid: Self.busyUdid, name: "iPhone 16 Pro")
-        try Self.writeApps(count: 2, in: fixture, udid: Self.busyUdid, startingAt: 0)
+        let apps = try Self.writeApps(count: 2, in: fixture, udid: Self.busyUdid, startingAt: 0)
         let manager = DeviceManager(devicesDirectoryURL: fixture.url)
         await manager.waitForInitialLoad()
         let device = try #require(manager.getDevice(withUdid: Self.busyUdid))
         let app = try #require(device.apps.first { $0.bundleIdentifier == "com.example.app0" })
-        let other = try #require(device.apps.first { $0.bundleIdentifier == "com.example.app1" })
 
         manager.updateRecentApps([AppChange(app: app, device: device, changeType: .updated, timestamp: Date())])
-        manager.updateRecentApps([AppChange(app: other, device: device, changeType: .removed, timestamp: Date())])
+        try Self.uninstall(apps[1])
+        await manager.refreshDevice(device)
 
         let recentApps = Self.recentApps(manager)
         #expect(recentApps.map(\.app.bundleIdentifier) == ["com.example.app0"])
         #expect(recentApps.map(\.changeType) == [.updated])
+    }
+
+    @Test("Apps removed one after the other stay away while the device list still has them")
+    func removalsAheadOfTheDeviceList() async throws {
+        let fixture = try DeviceFixtureDirectory()
+        defer { fixture.remove() }
+
+        try fixture.writeDevice(udid: Self.busyUdid, name: "iPhone 16 Pro")
+        try Self.writeApps(count: 3, in: fixture, udid: Self.busyUdid, startingAt: 0)
+        let manager = DeviceManager(devicesDirectoryURL: fixture.url)
+        await manager.waitForInitialLoad()
+        let device = try #require(manager.getDevice(withUdid: Self.busyUdid))
+
+        for identifier in ["com.example.app0", "com.example.app1"] {
+            let app = try #require(device.apps.first { $0.bundleIdentifier == identifier })
+            manager.updateRecentApps([AppChange(app: app, device: device, changeType: .removed, timestamp: Date())])
+        }
+
+        #expect(Self.identifiers(manager) == ["com.example.app2"])
     }
 }
 
@@ -88,6 +106,11 @@ private extension RecentAppsRefillTests {
                                  onDeviceWithUdid: udid,
                                  modifiedAt: Date(timeIntervalSince1970: 1_700_000_000 + Double(index) * 60))
         }
+    }
+
+    static func uninstall(_ app: DeviceFixtureDirectory.InstalledApp) throws {
+        try FileManager.default.removeItem(at: app.dataContainerURL)
+        try FileManager.default.removeItem(at: app.bundleURL.deletingLastPathComponent())
     }
 
     /// The published list; the publisher replays its current value on subscription.

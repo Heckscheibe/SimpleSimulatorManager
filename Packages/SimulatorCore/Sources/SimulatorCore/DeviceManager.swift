@@ -219,6 +219,13 @@ public class DeviceManager: ObservableObject, DeviceManaging, @unchecked Sendabl
             return
         }
 
+        applyToRecentApps(changes, refillingFrom: [])
+    }
+
+    /// Applies `changes`, and when some of them are removals lets the other apps on `devices` take the
+    /// places that came free. `devices` must no longer hold the removed apps, or they would come back.
+    /// Must run on the main queue.
+    private func applyToRecentApps(_ changes: [AppChange], refillingFrom devices: [Device]) {
         var currentInstalledApps = retainedRecentApps
         
         for change in changes {
@@ -239,10 +246,8 @@ public class DeviceManager: ObservableObject, DeviceManaging, @unchecked Sendabl
         }
 
         // The apps that never made the list, or fell off its end, take the places that came free.
-        let removedKeys = Set(changes.filter { $0.changeType == .removed }.map(RecentApps.key))
-        if !removedKeys.isEmpty {
-            let installedApps = RecentApps.installed(on: devicesPublisher.value).filter { !removedKeys.contains(RecentApps.key(for: $0)) }
-            currentInstalledApps = RecentApps.filling(currentInstalledApps, from: installedApps)
+        if changes.contains(where: { $0.changeType == .removed }) {
+            currentInstalledApps = RecentApps.filling(currentInstalledApps, from: RecentApps.installed(on: devices))
         }
 
         // Sort by timestamp (most recent first)
@@ -378,7 +383,7 @@ private extension DeviceManager {
         }
 
         if !changes.isEmpty {
-            updateRecentApps(changes)
+            applyToRecentApps(changes, refillingFrom: devicesPublisher.value)
         } else if movesEntries {
             publishRecentApps()
         }
