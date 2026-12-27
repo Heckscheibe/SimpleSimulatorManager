@@ -79,6 +79,103 @@ struct DeviceManagerRefreshTests {
         #expect(recorder.recentAppsEmissions == emissionsBefore)
         #expect(recorder.latestRecentApps.map(\.changeType) == [.installed])
     }
+
+    @Test("A refresh that changes nothing keeps the published device")
+    func unchangedRefreshDoesNotPublishDevices() async throws {
+        let fixture = try DeviceFixtureDirectory()
+        defer { fixture.remove() }
+
+        try fixture.writeDevice(udid: udid, name: "iPhone 16 Pro")
+        try fixture.writeApp(bundleIdentifier: "com.example.first", name: "First", onDeviceWithUdid: udid)
+        try fixture.writeAppGroup(identifier: "group.com.example.first", onDeviceWithUdid: udid)
+
+        let recorder = await Recorder(fixture: fixture)
+        let device = try #require(recorder.manager.getDevice(withUdid: udid))
+        let emissionsBefore = recorder.deviceEmissions
+
+        #expect(await recorder.manager.refreshDevice(device) === device)
+        #expect(recorder.deviceEmissions == emissionsBefore)
+    }
+
+    @Test("Preferences an app writes after it was listed are offered everywhere, without counting as an update")
+    func preferencesWrittenLaterAreFound() async throws {
+        let fixture = try DeviceFixtureDirectory()
+        defer { fixture.remove() }
+
+        let app = try Self.writeAppWithoutPreferences(in: fixture, udid: udid)
+        let recorder = await Recorder(fixture: fixture)
+        try #require(recorder.latestRecentApps.first?.app.hasUserDefaults == false)
+
+        try Self.writePreferences(domain: "com.example.first", inContainerAt: app.dataContainerURL)
+        let device = try #require(recorder.manager.getDevice(withUdid: udid))
+        let refreshed = try #require(await recorder.manager.refreshDevice(device))
+
+        #expect(refreshed.apps.map(\.hasUserDefaults) == [true])
+        #expect(recorder.latestRecentApps.map(\.app.hasUserDefaults) == [true])
+        #expect(recorder.latestRecentApps.map(\.changeType) == [.installed])
+        #expect(recorder.latestRecentApps.map(\.timestamp) == [Self.installedAt])
+    }
+
+    @Test("Preferences written to an app group later are found as well")
+    func appGroupPreferencesWrittenLaterAreFound() async throws {
+        let fixture = try DeviceFixtureDirectory()
+        defer { fixture.remove() }
+
+        _ = try Self.writeAppWithoutPreferences(in: fixture, udid: udid)
+        let groupURL = try fixture.writeAppGroup(identifier: "group.com.example.first", onDeviceWithUdid: udid)
+        let recorder = await Recorder(fixture: fixture)
+
+        try Self.writePreferences(domain: "group.com.example.first", inContainerAt: groupURL)
+        let device = try #require(recorder.manager.getDevice(withUdid: udid))
+
+        #expect(await recorder.manager.refreshDevice(device)?.appGroups.map(\.hasUserDefaults) == [true])
+    }
+
+    @Test("A simulator that is shut down is scanned once more for what its apps wrote")
+    func shutdownPicksUpPreferences() async throws {
+        let fixture = try DeviceFixtureDirectory()
+        defer { fixture.remove() }
+
+        let app = try Self.writeAppWithoutPreferences(in: fixture, udid: udid, state: .running)
+        let recorder = await Recorder(fixture: fixture)
+
+        try Self.writePreferences(domain: "com.example.first", inContainerAt: app.dataContainerURL)
+        try fixture.writeDevice(udid: udid, name: "iPhone 16 Pro", state: .off)
+        await recorder.manager.refreshDeviceList()
+
+        let device = try #require(recorder.manager.getDevice(withUdid: udid))
+        #expect(device.state == .off)
+        #expect(device.apps.map(\.hasUserDefaults) == [true])
+        #expect(recorder.latestRecentApps.map(\.app.hasUserDefaults) == [true])
+    }
+}
+
+private extension DeviceManagerRefreshTests {
+    static let installedAt = Date(timeIntervalSince1970: 1_700_000_000)
+
+    /// An app as it is right after an install: the preferences folder is there, and empty.
+    static func writeAppWithoutPreferences(
+        in fixture: DeviceFixtureDirectory,
+        udid: String,
+        state: DeviceState = .running
+    ) throws -> DeviceFixtureDirectory.InstalledApp {
+        try fixture.writeDevice(udid: udid, name: "iPhone 16 Pro", state: state)
+        let app = try fixture.writeApp(bundleIdentifier: "com.example.first", name: "First", onDeviceWithUdid: udid)
+        try FileManager.default.createDirectory(at: app.dataContainerURL.appendingPathComponent(SimulatorPaths.userDefaultsPath),
+                                                withIntermediateDirectories: true)
+        for url in [app.dataContainerURL, app.bundleURL] {
+            try FileManager.default.setAttributes([.modificationDate: installedAt], ofItemAtPath: url.path)
+        }
+
+        return app
+    }
+
+    static func writePreferences(domain: String, inContainerAt containerURL: URL) throws {
+        let folderURL = containerURL.appendingPathComponent(SimulatorPaths.userDefaultsPath)
+        try FileManager.default.createDirectory(at: folderURL, withIntermediateDirectories: true)
+        try PropertyListSerialization.data(fromPropertyList: ["key": "value"], format: .binary, options: 0)
+            .write(to: folderURL.appendingPathComponent("\(domain).plist"))
+    }
 }
 
 // MARK: - Helpers
@@ -89,15 +186,21 @@ private final class Recorder {
 
     private(set) var latestRecentApps: [AppChange] = []
     private(set) var recentAppsEmissions = 0
-    private var cancellable: AnyCancellable?
+    private(set) var deviceEmissions = 0
+    private var cancellables: Set<AnyCancellable> = []
 
     init(fixture: DeviceFixtureDirectory) async {
         manager = DeviceManager(devicesDirectoryURL: fixture.url)
         await manager.waitForInitialLoad()
-        cancellable = manager.recentInstalledApps.sink { [weak self] changes in
-            self?.latestRecentApps = changes
-            self?.recentAppsEmissions += 1
-        }
+        manager.recentInstalledApps
+            .sink { [weak self] changes in
+                self?.latestRecentApps = changes
+                self?.recentAppsEmissions += 1
+            }
+            .store(in: &cancellables)
+        manager.devices
+            .sink { [weak self] _ in self?.deviceEmissions += 1 }
+            .store(in: &cancellables)
     }
 
     var recentUdids: Set<String> {

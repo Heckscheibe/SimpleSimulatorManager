@@ -30,13 +30,14 @@ public protocol DeviceManaging: AnyObject, Sendable {
     /// Reloads the given device from disk off the main thread, publishes the result,
     /// and returns the refreshed device (or nil if reloading failed). The apps that were installed,
     /// updated or removed since the previously published snapshot are applied to the recent-apps
-    /// list here, whoever asked for the refresh.
+    /// list here, whoever asked for the refresh. Nothing is published, and the published device is
+    /// returned, when nothing changed.
     @discardableResult
     func refreshDevice(_ device: Device) async -> Device?
     /// Picks up simulators that were created, deleted or changed (renamed, booted, shut down)
     /// outside the app. Only device metadata is read again: devices that did not change stay the
-    /// published instances, apps are scanned for new devices only, and nothing is published when
-    /// nothing changed. Recent apps follow the devices that came and went.
+    /// published instances, apps are scanned for new and changed devices only, and nothing is
+    /// published when nothing changed. Recent apps follow the devices that came and went.
     func refreshDeviceList() async
     func getDevice(withUdid udid: String) -> Device?
     func updateRecentApps(_ changes: [AppChange])
@@ -144,9 +145,15 @@ public class DeviceManager: ObservableObject, DeviceManaging, @unchecked Sendabl
         // If the device left the list while we were reloading (erased/removed), don't
         // resurrect it — publish nothing and report the refresh as failed so callers
         // stop tracking it instead of recreating monitors for a gone device.
-        let didApply = await MainActor.run { () -> Bool in
+        return await MainActor.run { () -> Device? in
             guard let previousDevice = devicesPublisher.value.first(where: { $0.udid == refreshedDevice.udid }) else {
-                return false
+                return nil
+            }
+
+            // Opening the panel refreshes every running simulator, which mostly finds nothing new;
+            // publishing that would rebuild the open panel for nothing.
+            guard !previousDevice.hasSameContents(as: refreshedDevice) else {
+                return previousDevice
             }
 
             devicesPublisher.value = devicesPublisher.value.map { device in
@@ -161,14 +168,11 @@ public class DeviceManager: ObservableObject, DeviceManaging, @unchecked Sendabl
             let changes = DeviceAppMonitoringService.computeAppChanges(previousApps: previousDevice.apps,
                                                                        currentApps: refreshedDevice.apps,
                                                                        device: refreshedDevice)
-            // This refresh may be the first to see a rename, and then the device list has no
-            // difference left to act on.
-            let hasNewMetadata = !previousDevice.hasSameMetadata(as: refreshedDevice)
-            updateRecentApps(changes, movingEntriesTo: hasNewMetadata ? [refreshedDevice.udid: refreshedDevice] : [:])
-            return true
+            // Entries without a change of their own follow too. This refresh may be the first to see a
+            // rename, or preferences an app wrote after it was listed.
+            updateRecentApps(changes, movingEntriesTo: [refreshedDevice.udid: refreshedDevice])
+            return refreshedDevice
         }
-
-        return didApply ? refreshedDevice : nil
     }
 
     public func refreshDeviceList() async {
@@ -184,8 +188,14 @@ public class DeviceManager: ObservableObject, DeviceManaging, @unchecked Sendabl
             return
         }
 
-        await MainActor.run {
+        let changedDevices = await MainActor.run {
             publishDeviceList(listedDevices, scannedUnlessIn: knownUDIDs)
+        }
+
+        // A simulator that was just shut down may hold preferences nobody has looked for since its
+        // apps were installed, because the app folders are watched for installs only.
+        for device in changedDevices {
+            await refreshDevice(device)
         }
     }
     
@@ -313,7 +323,8 @@ private extension DeviceManager {
     }
 
     /// Merges freshly listed devices into the published ones. Must run on the main queue.
-    func publishDeviceList(_ listedDevices: [Device], scannedUnlessIn knownUDIDs: Set<String>) {
+    /// - Returns: The devices whose metadata changed, which still have the apps of the ones they replaced.
+    func publishDeviceList(_ listedDevices: [Device], scannedUnlessIn knownUDIDs: Set<String>) -> [Device] {
         let publishedDevices = devicesPublisher.value
         let publishedByUDID = Dictionary(publishedDevices.map { ($0.udid, $0) }, uniquingKeysWith: { first, _ in first })
         var changes: [AppChange] = []
@@ -351,17 +362,20 @@ private extension DeviceManager {
 
         // By identity and ignoring order, which directory enumeration does not guarantee.
         guard Set(devices.map(ObjectIdentifier.init)) != Set(publishedDevices.map(ObjectIdentifier.init)) else {
-            return
+            return []
         }
 
         devicesPublisher.value = devices
 
         updateRecentApps(changes, movingEntriesTo: updatedByUDID)
+
+        return Array(updatedByUDID.values)
     }
 
     /// Applies `changes` and moves the remaining entries onto the devices that replaced theirs, keyed
-    /// by UDID: a recent app names its simulator, so entries follow a renamed one. Publishes at most
-    /// once, and not at all when nothing changed. Must run on the main queue.
+    /// by UDID: a recent app names its simulator and offers what the app has, so entries follow a
+    /// renamed one and pick up the freshly scanned app. Publishes at most once, and not at all when
+    /// no entry is affected. Must run on the main queue.
     func updateRecentApps(_ changes: [AppChange], movingEntriesTo updatedDevices: [String: Device]) {
         let movesEntries = retainedRecentApps.contains { updatedDevices[$0.device.udid] != nil }
         if movesEntries {

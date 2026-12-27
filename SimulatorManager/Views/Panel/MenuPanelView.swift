@@ -95,6 +95,9 @@ struct MenuPanelView<Updater: AppUpdating>: View {
         .task {
             await keepAgesCurrent()
         }
+        .task {
+            await refreshRunningSimulators()
+        }
     }
 }
 
@@ -112,6 +115,20 @@ private extension MenuPanelView {
             try? await Task.sleep(for: .seconds(60))
             ageTick &+= 1
         }
+    }
+
+    /// Picks up what apps wrote since their simulator was last scanned, once per opening.
+    ///
+    /// It waits for the panel to reach its size first, for the same reason ``keepAgesCurrent()``
+    /// does. The rows this can add sit in a flyout, which takes longer than that to get to.
+    func refreshRunningSimulators() async {
+        try? await Task.sleep(for: .milliseconds(300))
+
+        guard !Task.isCancelled else {
+            return
+        }
+
+        await simulatorManagerViewModel.refreshRunningSimulators()
     }
 
     /// The instant ages are measured against, read when the tree is built.

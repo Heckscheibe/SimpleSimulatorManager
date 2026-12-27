@@ -20,9 +20,19 @@ public struct AppChange: Hashable, Sendable {
     /// described as an update. Not part of the change's identity.
     public var replacedBundle: Bool = true
 
-    /// The same change, on a newer snapshot of its device.
+    /// The same change, on a newer snapshot of its device and with the app as that snapshot has it:
+    /// what is known about an app grows without the app changing, such as when it writes its first
+    /// preferences. The app is kept when the snapshot does not have it.
     func movingToDevice(_ device: Device) -> AppChange {
-        AppChange(app: app, device: device, changeType: changeType, timestamp: timestamp, replacedBundle: replacedBundle)
+        let current = device.apps
+            .filter { $0.bundleIdentifier == app.bundleIdentifier }
+            .max { ($0.contentModifiedAt ?? .distantPast) < ($1.contentModifiedAt ?? .distantPast) }
+
+        return AppChange(app: current ?? app,
+                         device: device,
+                         changeType: changeType,
+                         timestamp: timestamp,
+                         replacedBundle: replacedBundle)
     }
     
     public func hash(into hasher: inout Hasher) {

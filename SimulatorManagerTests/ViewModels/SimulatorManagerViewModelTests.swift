@@ -30,6 +30,20 @@ struct SimulatorManagerViewModelTests {
         cancellables = Set<AnyCancellable>()
     }
     
+    @Test("Opening the panel rescans the simulators that are not off, and only those")
+    func refreshesRunningSimulators() async {
+        let states: [DeviceState] = [.running, .off, .booting]
+        let devices = states.map { state in
+            Device(udid: "\(state)", name: "iPhone 17", state: state, simulatorPlatform: .iPhone, osVersion: "iOS 27.0")
+        }
+        mockDeviceManager.setMockDevices(devices)
+        await waitUntil { viewModel.devices.count == devices.count }
+
+        await viewModel.refreshRunningSimulators()
+
+        #expect(mockDeviceManager.refreshedUdids == ["running", "booting"])
+    }
+
     // MARK: - Initialization Tests
     
     @Test("ViewModel initializes with empty arrays")
