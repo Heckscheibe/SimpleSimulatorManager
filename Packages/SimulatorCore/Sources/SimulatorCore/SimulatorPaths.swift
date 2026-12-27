@@ -58,10 +58,13 @@ public enum SimulatorPaths {
         }
 
         let version = parts.dropFirst().joined(separator: ".")
-        guard !version.isEmpty else {
-            return String(platform)
-        }
+        let platformName = platformName(forRuntimePlatform: String(platform))
 
-        return "\(platform) \(version)"
+        return version.isEmpty ? platformName : "\(platformName) \(version)"
+    }
+
+    /// Runtime identifiers still use the codename for visionOS; every other platform goes by its name.
+    static func platformName(forRuntimePlatform platform: String) -> String {
+        platform == "xrOS" ? "visionOS" : platform
     }
 }
