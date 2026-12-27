@@ -11,7 +11,8 @@ import SwiftUI
 /// A control that records a global keyboard shortcut.
 ///
 /// Clicking it starts recording; the next key combination is captured and stored. Escape aborts,
-/// delete clears the shortcut.
+/// delete clears the shortcut. Recording also ends when the keyboard goes elsewhere: the settings
+/// window outlives its closing, so it would otherwise still be recording when it is opened again.
 struct ShortcutRecorderView: View {
     let viewModel: ShortcutRecorderViewModel
 
@@ -33,7 +34,8 @@ struct ShortcutRecorderView: View {
                 // key events from the rest of the settings window.
                 if viewModel.isRecording {
                     KeyCaptureView(onKeyDown: viewModel.handleKeyDown,
-                                   onModifiersChanged: viewModel.updatePendingModifiers)
+                                   onModifiersChanged: viewModel.updatePendingModifiers,
+                                   onFocusLost: viewModel.didLoseFocus)
                         .frame(width: 0, height: 0)
                 }
             }
@@ -54,11 +56,13 @@ struct ShortcutRecorderView: View {
 private struct KeyCaptureView: NSViewRepresentable {
     let onKeyDown: (NSEvent) -> Void
     let onModifiersChanged: (NSEvent.ModifierFlags) -> Void
+    let onFocusLost: () -> Void
 
     func makeNSView(context: Context) -> KeyCaptureNSView {
         let view = KeyCaptureNSView()
         view.onKeyDown = onKeyDown
         view.onModifiersChanged = onModifiersChanged
+        view.onFocusLost = onFocusLost
 
         return view
     }
@@ -66,6 +70,7 @@ private struct KeyCaptureView: NSViewRepresentable {
     func updateNSView(_ nsView: KeyCaptureNSView, context: Context) {
         nsView.onKeyDown = onKeyDown
         nsView.onModifiersChanged = onModifiersChanged
+        nsView.onFocusLost = onFocusLost
 
         // Claim first responder as soon as the view is in a window, otherwise the key events go
         // to the settings window instead of the recorder.
@@ -82,9 +87,40 @@ private struct KeyCaptureView: NSViewRepresentable {
 private class KeyCaptureNSView: NSView {
     var onKeyDown: ((NSEvent) -> Void)?
     var onModifiersChanged: ((NSEvent.ModifierFlags) -> Void)?
+    var onFocusLost: (() -> Void)?
 
     override var acceptsFirstResponder: Bool {
         true
+    }
+
+    /// Something else in the window took the keyboard. A window that closes or stops being the key
+    /// one keeps its first responder, so those two are observed instead.
+    override func resignFirstResponder() -> Bool {
+        let didResign = super.resignFirstResponder()
+
+        if didResign {
+            onFocusLost?()
+        }
+
+        return didResign
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+
+        for name in [NSWindow.didResignKeyNotification, NSWindow.willCloseNotification] {
+            if let window {
+                NotificationCenter.default.removeObserver(self, name: name, object: window)
+            }
+            if let newWindow {
+                NotificationCenter.default.addObserver(self, selector: #selector(windowLostFocus), name: name, object: newWindow)
+            }
+        }
+    }
+
+    @objc
+    private func windowLostFocus() {
+        onFocusLost?()
     }
 
     override func keyDown(with event: NSEvent) {
