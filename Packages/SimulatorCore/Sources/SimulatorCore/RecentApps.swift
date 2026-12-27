@@ -45,6 +45,24 @@ public enum RecentApps {
         return Array(candidates.prefix(limit))
     }
 
+    /// An `.installed` change for every app on `devices`, dated the way a full load dates them.
+    static func installed(on devices: [Device]) -> [AppChange] {
+        devices.flatMap { device in
+            device.apps.map { app in
+                AppChange(app: app, device: device, changeType: .installed, timestamp: app.contentModifiedAt ?? .distantPast)
+            }
+        }
+    }
+
+    /// `changes` plus those of `candidates` whose app has no entry yet. An existing entry wins, so it
+    /// keeps saying whether the app was installed or updated.
+    static func filling(_ changes: [AppChange], from candidates: [AppChange]) -> [AppChange] {
+        let listedKeys = Set(changes.map(key))
+        let missing = candidates.sorted { $0.timestamp > $1.timestamp }.filter { !listedKeys.contains(key(for: $0)) }
+
+        return changes + removingDuplicates(from: missing)
+    }
+
     /// Identifies an app on a specific device; an app installed on two devices is two entries.
     static func key(for change: AppChange) -> String {
         "\(change.app.bundleIdentifier)-\(change.device.udid)"
