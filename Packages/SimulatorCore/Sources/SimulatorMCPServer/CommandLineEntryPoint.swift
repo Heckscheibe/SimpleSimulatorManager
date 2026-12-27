@@ -21,7 +21,7 @@ public extension SimulatorMCPServer {
         case let .run(options):
             let server = await makeServer(options: options)
             do {
-                try await server.start(transport: StdioTransport())
+                try await server.start(transport: LegacyHandshakeTransport(StdioTransport()))
             } catch {
                 writeToStandardError("Failed to start the MCP server: \(error.localizedDescription)")
                 return EXIT_FAILURE

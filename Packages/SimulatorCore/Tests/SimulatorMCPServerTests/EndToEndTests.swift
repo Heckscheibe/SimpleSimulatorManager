@@ -61,6 +61,51 @@ struct EndToEndTests {
         #expect(names.contains("shutdown_all_simulators"))
     }
 
+    @Test("Codex can initialize with object-valued experimental capabilities and list tools",
+          .timeLimit(.minutes(1)))
+    func codexHandshake() async throws {
+        defer { simulators.remove() }
+
+        let server = await SimulatorMCPServer.makeServer(registry: simulators.registry(ServerOptions()))
+        let (client, transport) = await InMemoryTransport.createConnectedPair()
+        try await server.start(transport: LegacyHandshakeTransport(transport))
+
+        do {
+            try await client.connect()
+            var responses = await client.receive().makeAsyncIterator()
+            let decoder = JSONDecoder()
+
+            try await client.send(Data("""
+            {"jsonrpc":"2.0","id":1,"method":"initialize","params":{
+              "protocolVersion":"2025-06-18",
+              "clientInfo":{"name":"codex-mcp-client","title":"Codex","version":"0.180.0-alpha.5.1"},
+              "capabilities":{
+                "experimental":{"codex/auth-change":{}},
+                "extensions":{"codex/connection-lease":{}},
+                "elicitation":{"form":{},"url":{}}
+              }
+            }}
+            """.utf8))
+            let handshake = try #require(try await responses.next())
+            let initialized = try decoder.decode(Response<Initialize>.self, from: handshake).result.get()
+            #expect(initialized.serverInfo.name == "simple-simulator-manager")
+
+            try await client.send(Data(#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#.utf8))
+            try await client.send(Data(#"{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}"#.utf8))
+            let listing = try #require(try await responses.next())
+            let tools = try decoder.decode(Response<ListTools>.self, from: listing).result.get().tools
+            #expect(tools.count == 9)
+            #expect(tools.contains { $0.name == "list_devices" })
+        } catch {
+            await server.stop()
+            await client.disconnect()
+            throw error
+        }
+
+        await server.stop()
+        await client.disconnect()
+    }
+
     @Test("All flags list seventeen tools over the wire")
     func listsAllToolsWithAllFlags() async throws {
         defer { simulators.remove() }
