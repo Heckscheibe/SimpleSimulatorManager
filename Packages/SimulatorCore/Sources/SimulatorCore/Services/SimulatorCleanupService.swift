@@ -599,6 +599,7 @@ private struct CleanupDevicePlist: DecodableURLContainer {
         case runtime
         case deviceType
         case lastBootedAt
+        case lastUsedAt
     }
 
     let udid: String?
@@ -607,4 +608,16 @@ private struct CleanupDevicePlist: DecodableURLContainer {
     let deviceType: String
     let lastBootedAt: Date?
     var url: URL?
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+
+        udid = try container.decodeIfPresent(String.self, forKey: .udid)
+        name = try container.decode(String.self, forKey: .name)
+        runtime = try container.decode(String.self, forKey: .runtime)
+        deviceType = try container.decode(String.self, forKey: .deviceType)
+        // Newer Xcodes write the time of the last boot as `lastUsedAt`.
+        lastBootedAt = container.decodeDateIfUsable(forKey: .lastBootedAt)
+            ?? container.decodeDateIfUsable(forKey: .lastUsedAt)
+    }
 }

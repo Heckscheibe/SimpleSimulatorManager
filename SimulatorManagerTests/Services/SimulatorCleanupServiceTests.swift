@@ -240,6 +240,80 @@ struct SimulatorCleanupServiceTests {
         #expect(record.metadata?.osVersion == "iOS 26.1")
     }
 
+    @Test("A cleanup candidate's last boot is read from lastUsedAt, which newer Xcodes write")
+    func devicePlistLastBootIsReadFromLastUsedAt() throws {
+        let udid = "5D91F5D6-6D4A-4D94-8B44-2926AE8E7C10"
+        let used = Date(timeIntervalSince1970: 1_760_000_000)
+        let directoryURL = FileManager.default
+            .temporaryDirectory
+            .appendingPathComponent("cleanup-used-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent(udid, isDirectory: true)
+        try FileManager.default.createDirectory(at: directoryURL, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directoryURL.deletingLastPathComponent()) }
+
+        let plist: [String: Any] = [
+            "UDID": udid,
+            "name": "iPhone 16 Pro",
+            "runtime": "com.apple.CoreSimulator.SimRuntime.iOS-26-1",
+            "deviceType": "com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro",
+            "lastUsedAt": used
+        ]
+        let data = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+        try data.write(to: directoryURL.appendingPathComponent(SimulatorPaths.devicePlistName))
+
+        let record = try #require(SimulatorCleanupService.makeDirectoryRecord(for: directoryURL))
+
+        #expect(record.metadata?.lastBootedAt == used)
+    }
+
+    @Test("A boot date that is not a date does not make an unavailable simulator deletable",
+          arguments: [Date(timeIntervalSince1970: 1_750_000_000), nil])
+    func unusableBootDateIsNotDeletionEvidence(lastBootedAt: Date?) throws {
+        let udid = "5D91F5D6-6D4A-4D94-8B44-2926AE8E7C10"
+        let runtime = "com.apple.CoreSimulator.SimRuntime.iOS-26-1"
+        let deviceType = "com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro"
+        let directoryURL = FileManager.default
+            .temporaryDirectory
+            .appendingPathComponent("cleanup-bad-date-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent(udid, isDirectory: true)
+        try FileManager.default.createDirectory(at: directoryURL, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directoryURL.deletingLastPathComponent()) }
+
+        var plist: [String: Any] = [
+            "UDID": udid,
+            "name": "iPhone 16 Pro",
+            "runtime": runtime,
+            "deviceType": deviceType,
+            "lastUsedAt": "2026-12-27T23:31:14Z"
+        ]
+        plist["lastBootedAt"] = lastBootedAt
+        let data = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+        try data.write(to: directoryURL.appendingPathComponent(SimulatorPaths.devicePlistName))
+
+        let record = try #require(SimulatorCleanupService.makeDirectoryRecord(for: directoryURL))
+        // What simctl reports while the runtime is still downloading.
+        let candidates = SimulatorCleanupService.buildCleanupCandidates(
+            simctlDevices: [
+                SimctlDeviceRecord(
+                    udid: udid,
+                    name: "iPhone 16 Pro",
+                    state: "Shutdown",
+                    runtimeIdentifier: runtime,
+                    deviceTypeIdentifier: deviceType,
+                    dataPath: nil,
+                    dataPathSize: 8192,
+                    isAvailable: false,
+                    availabilityError: nil
+                )
+            ],
+            availableRuntimeIdentifiers: [],
+            directoryRecords: [record]
+        )
+
+        #expect(record.metadata?.lastBootedAt == lastBootedAt)
+        #expect(candidates.isEmpty)
+    }
+
     @Test("Directory sizing reports an unknown size instead of a truncated one at the entry limit")
     func directorySizingStopsAtEntryLimit() throws {
         let directoryURL = FileManager.default

@@ -56,6 +56,49 @@ struct DeviceLoaderTests {
         #expect(DeviceLoader(devicesDirectoryURL: fixture.url).loadDeviceList().map(\.state) == [state])
     }
 
+    @Test("The last boot is read from lastUsedAt, which newer Xcodes write instead of lastBootedAt")
+    func deviceListReadsLastBootFromEitherKey() throws {
+        let fixture = try DeviceFixtureDirectory()
+        defer { fixture.remove() }
+
+        let booted = Date(timeIntervalSince1970: 1_750_000_000)
+        let used = Date(timeIntervalSince1970: 1_760_000_000)
+        try fixture.writeDevice(udid: iPhoneUDID, name: "Newer Xcode", lastUsedAt: used)
+        try fixture.writeDevice(udid: iPadUDID, name: "Older Xcode", lastBootedAt: booted)
+
+        let devices = DeviceLoader(devicesDirectoryURL: fixture.url)
+            .loadDeviceList()
+            .sorted { $0.udid < $1.udid }
+
+        #expect(devices.map(\.lastBootedAt) == [used, booted])
+    }
+
+    @Test("A boot date that is not a date leaves the device listed")
+    func deviceListKeepsDeviceWithUnusableBootDate() throws {
+        let fixture = try DeviceFixtureDirectory()
+        defer { fixture.remove() }
+
+        let booted = Date(timeIntervalSince1970: 1_750_000_000)
+        try fixture.writeDevice(udid: iPhoneUDID, name: "iPhone 16 Pro", lastBootedAt: booted)
+        let plistURL = fixture.deviceURL(udid: iPhoneUDID).appendingPathComponent(SimulatorPaths.devicePlistName)
+        var plist = try #require(PropertyListSerialization.propertyList(from: Data(contentsOf: plistURL), format: nil)
+            as? [String: Any])
+        plist["lastUsedAt"] = "2026-12-27T23:31:14Z"
+
+        // With a usable `lastBootedAt`, and with nothing but the unusable value.
+        for (keepsBootedDate, expected) in [(true, booted), (false, nil)] {
+            if !keepsBootedDate {
+                plist["lastBootedAt"] = nil
+            }
+            try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0).write(to: plistURL)
+
+            let devices = DeviceLoader(devicesDirectoryURL: fixture.url).loadDeviceList()
+
+            #expect(devices.map(\.udid) == [iPhoneUDID])
+            #expect(devices.first?.lastBootedAt == expected)
+        }
+    }
+
     @Test("Device list does not scan apps")
     func deviceListDoesNotScanApps() throws {
         let fixture = try DeviceFixtureDirectory()
