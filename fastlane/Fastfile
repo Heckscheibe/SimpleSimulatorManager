@@ -37,6 +37,7 @@ require "shellwords"
 require "tmpdir"
 require_relative "appcast"
 require_relative "release_notes"
+require_relative "version_bump"
 
 # Homebrew tap (Heckscheibe/homebrew-tap). Defaults to a clone sitting next to this
 # repo; override with HOMEBREW_TAP_PATH. The cask is updated locally and pushed using
@@ -296,21 +297,26 @@ rescue ReleaseNotes::Error => e
   UI.user_error!(e.message)
 end
 
-# Shows version, target, asset and notes; the maintainer can edit the notes before publishing.
+# Shows version, target, asset and notes; the maintainer can edit the notes before publishing. An
+# uncommitted version bump is committed and pushed first, once the maintainer chose to publish.
 # Returns true once the release has been created, false if the maintainer cancelled.
 def confirm_and_publish_release(version:, target:, notes_path:, dry_run: false)
   zip_path = release_zip_path(version)
   UI.user_error!("#{zip_path} not found — run the release lane first.") unless File.exist?(zip_path)
 
   tag = release_tag(version)
-  dirty = git_output("status", "--porcelain")
+  bump_due = VersionBump.due?(PROJECT_ROOT, version: version, target: target)
+  dirty = git_output("status", "--porcelain").lines.map(&:chomp)
+  # git_output strips the first line's leading status column, so match on the path at the end.
+  dirty.reject! { |line| VersionBump::FILES.any? { |file| line.end_with?(file) } } if bump_due
   loop do
     UI.header("GitHub release #{version}")
     UI.message("Repository: #{GITHUB_REPO}")
     UI.message("Tag:        #{tag} (new) → #{target[0, 7]} #{git_output('log', '-1', '--format=%s', target)}")
     UI.message("Asset:      #{File.basename(zip_path)} (#{(File.size(zip_path) / 1024.0 / 1024.0).round(2)} MB)")
+    UI.message("The version bump will be committed and pushed first; the tag will point at that commit.") if bump_due
     unless dirty.empty?
-      UI.important("⚠️  The working tree has uncommitted changes (e.g. the version bump). They are NOT in the tagged commit #{target[0, 7]}.")
+      UI.important("⚠️  The working tree has uncommitted changes. They are NOT in the tagged commit.")
     end
     UI.message("")
     UI.message("Release notes (#{notes_path}):")
@@ -330,6 +336,13 @@ def confirm_and_publish_release(version:, target:, notes_path:, dry_run: false)
     end
   end
 
+  if bump_due && dry_run
+    UI.important("DRY RUN — would commit and push the version bump, and tag that commit.")
+  elsif bump_due
+    target = VersionBump.commit_and_push(PROJECT_ROOT, version)
+    UI.success("🔢 Version bump committed and pushed (#{target[0, 7]}).")
+  end
+
   create_args = [
     "release", "create", tag, zip_path,
     "--repo", GITHUB_REPO, "--title", version, "--notes-file", notes_path, "--target", target, "--latest"
@@ -342,6 +355,8 @@ def confirm_and_publish_release(version:, target:, notes_path:, dry_run: false)
   url = gh(*create_args).strip
   UI.success("🚀 Released #{version}: #{url}")
   true
+rescue VersionBump::Error => e
+  UI.user_error!(e.message)
 end
 
 default_platform(:mac)
@@ -399,6 +414,11 @@ platform :mac do
     # Fail before the long build if the release cannot be published afterwards.
     ensure_release_publishable(release_version)
     ensure_appcast_publishable
+    begin
+      VersionBump.ensure_ready(PROJECT_ROOT)
+    rescue VersionBump::Error => e
+      UI.user_error!(e.message)
+    end
 
     sh("rm -rf '#{BUILD_DIR}' '#{RELEASE_DIR}'")
     
@@ -416,57 +436,57 @@ platform :mac do
     File.write(MCP_SERVER_VERSION_FILE, mcp_server_source.sub(version_pattern, "\\1\"#{release_version}\""))
     UI.success("🔢 Version set to #{release_version} (app and MCP server) and build number incremented.")
 
-    # Build the app. If this fails — including at the new sync_signing_assets/match step,
-    # which can fail on a network/git-access/MATCH_PASSWORD problem unrelated to the version
-    # bump above — revert the version/build number bump rather than leaving it applied with
-    # no build/zip produced.
+    # Build, notarize and zip. If any of it fails — including at the sync_signing_assets/match step,
+    # which can fail on a network/git-access/MATCH_PASSWORD problem unrelated to the version bump
+    # above — revert the bump rather than leaving it applied with no ZIP produced.
+    release_zip = release_zip_path(release_version)
     begin
       build
+
+      # The exported app is written directly to BUILD_DIR/APP_NAME.app by build_mac_app.
+      # Don't glob recursively: on the case-insensitive macOS filesystem BUILD_DIR ("build")
+      # collides with Xcode's archive intermediates ("Build/Intermediates.noindex/…"), so a
+      # `**` glob can return an unsigned intermediate .app and break notarization.
+      app_path = File.join(BUILD_DIR, "#{APP_NAME}.app")
+      unless File.exist?(app_path)
+        UI.error("❌ Could not find #{APP_NAME}.app for notarization at #{app_path}")
+        sh("find '#{BUILD_DIR}' -maxdepth 1 -name '*.app' -type d")
+        raise "App not found in build directory"
+      end
+
+      UI.message("🧾 Submitting app for notarization...")
+      notarize(
+        package: app_path,
+        api_key: app_store_connect_key,
+        print_log: true
+      )
+      UI.success("✅ Notarization completed successfully!")
+
+      # Create a zip file for GitHub releases. `ditto` rather than fastlane's `zip`, which resolves
+      # symlinks instead of storing them and so corrupts Sparkle.framework's Versions/Current layout.
+      zip_name = zip_file_name(release_version)
+      zip_path = File.join(BUILD_DIR, zip_name)
+      sh("ditto -c -k --sequesterRsrc --keepParent '#{app_path}' '#{zip_path}'")
+
+      unless File.exist?(zip_path)
+        UI.error("❌ Could not find #{zip_name} after ZIP creation")
+        sh("find '#{BUILD_DIR}' -name '*.zip' -type f")
+        raise "ZIP not found in build directory"
+      end
+
+      UI.message("📦 Found ZIP at: #{zip_path}")
+      verify_release_zip(zip_path)
+
+      # Copy files to a release directory
+      sh("mkdir -p '#{RELEASE_DIR}'")
+      sh("cp '#{zip_path}' '#{release_zip}'")
     rescue StandardError => e
-      UI.error("❌ Build failed — reverting the version/build number bump on #{PROJECT_FILE} and #{MCP_SERVER_VERSION_FILE}.")
-      sh("git -C '#{PROJECT_ROOT}' checkout -- '#{PROJECT_FILE}' '#{MCP_SERVER_VERSION_FILE}'")
+      UI.error("❌ The release failed before publishing — reverting the version/build number bump.")
+      sh("git -C '#{PROJECT_ROOT}' checkout -- #{VersionBump::FILES.shelljoin}")
       raise e
     end
 
-    # The exported app is written directly to BUILD_DIR/APP_NAME.app by build_mac_app.
-    # Don't glob recursively: on the case-insensitive macOS filesystem BUILD_DIR ("build")
-    # collides with Xcode's archive intermediates ("Build/Intermediates.noindex/…"), so a
-    # `**` glob can return an unsigned intermediate .app and break notarization.
-    app_path = File.join(BUILD_DIR, "#{APP_NAME}.app")
-    unless File.exist?(app_path)
-      UI.error("❌ Could not find #{APP_NAME}.app for notarization at #{app_path}")
-      sh("find '#{BUILD_DIR}' -maxdepth 1 -name '*.app' -type d")
-      raise "App not found in build directory"
-    end
-
-    UI.message("🧾 Submitting app for notarization...")
-    notarize(
-      package: app_path,
-      api_key: app_store_connect_key,
-      print_log: true
-    )
-    UI.success("✅ Notarization completed successfully!")
-
-    # Create a zip file for GitHub releases. `ditto` rather than fastlane's `zip`, which resolves
-    # symlinks instead of storing them and so corrupts Sparkle.framework's Versions/Current layout.
-    zip_name = zip_file_name(release_version)
-    zip_path = File.join(BUILD_DIR, zip_name)
-    sh("ditto -c -k --sequesterRsrc --keepParent '#{app_path}' '#{zip_path}'")
-
-    unless File.exist?(zip_path)
-      UI.error("❌ Could not find #{zip_name} after ZIP creation")
-      sh("find '#{BUILD_DIR}' -name '*.zip' -type f")
-      raise "ZIP not found in build directory"
-    end
-
-    UI.message("📦 Found ZIP at: #{zip_path}")
-    verify_release_zip(zip_path)
-
-    # Copy files to a release directory
-    sh("mkdir -p '#{RELEASE_DIR}'")
-    release_zip = release_zip_path(release_version)
-    sh("cp '#{zip_path}' '#{release_zip}'")
-
+    zip_name = File.basename(release_zip)
     UI.success("🎉 Build and notarization completed successfully!")
     UI.message("Files available in ./release/:")
     UI.message("- #{zip_name} (notarized)")

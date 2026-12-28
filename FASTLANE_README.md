@@ -119,6 +119,7 @@ This will:
   [Sparkle appcast](#sparkle-appcast-and-the-eddsa-key)), and check that the app extracted from it still
   passes `codesign --verify --deep --strict` and `spctl -a -vvv -t install`
 - write the release notes (see [GitHub Release Workflow](#github-release-workflow))
+- commit and push the version bump, once you confirmed the release
 - ask you to confirm the version and notes, then create the GitHub release and upload the ZIP
 - only after the release was published: regenerate the signed `appcast.xml` and push it to `develop`, and bump and push the Homebrew cask
 
@@ -180,7 +181,7 @@ If notarization fails:
 2. *Edit release notes* — opens the file in `$VISUAL`/`$EDITOR` (default: TextEdit; use `code --wait` style commands for editors that return immediately), then shows the prompt again
 3. *Cancel* — uploads nothing and leaves the Homebrew cask and the appcast untouched
 
-**The tag points at `HEAD`** (override with `target:<branch-or-sha>`), which must be pushed. The release lane bumps the version in the working tree without committing it, so the lane warns when the tree is dirty: commit and push the bump first if the tagged commit should contain it.
+**The tag points at `HEAD`** (override with `target:<branch-or-sha>`), which must be pushed. The release lane bumps the version in the working tree. Once you choose *Publish*, the bump is committed (`Release X.Y.Z: version bump`) and pushed to the current branch before the release is created, so the tag contains it; *Cancel* and `dry_run` commit nothing. Only the five version files are committed, and only when the target is `HEAD`. Because of this, `release` stops before building if those files already have uncommitted changes, the checkout is detached, or the branch cannot be pushed. A failed build or notarization reverts the bump. If the branch moved during the build, the push is rejected and the lane says how to publish from a branch of its own.
 
 **Resuming.** If you cancel or the upload fails, nothing else has changed. Run `bundle exec fastlane mac github_release version:X.Y.Z` (reuses the saved notes, `regenerate:true` rewrites them; `dry_run:true` shows the `gh release create` command without running it), then `bundle exec fastlane mac generate_appcast version:X.Y.Z`, `bump_homebrew_cask version:X.Y.Z` and `publish_appcast version:X.Y.Z`.
 

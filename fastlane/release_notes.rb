@@ -87,6 +87,9 @@ module ReleaseNotes
                         dependency updates, refactors, code style, and added or repaired tests. A fix for a
                         flaky or failing test is "internal", not "bugfix". When in doubt about whether a user
                         would notice, choose "internal".
+        Judge by what the user gets, not by how the pull request was filed: labels, a linked issue and a ticked
+        "Type of change" box only say how the work was tracked. Something a user could not do or see before is a
+        "feature", even if it was filed as a bug.
         Describe only what a user of the app sees or can do; never mention the repository, its tooling or tests.
       - "summary": AT MOST #{MAX_SENTENCES} short sentences, in English, saying what this adds or improves FOR THE USER of the app.
         Plain language, present tense, no implementation details unless the user would notice them, no PR
