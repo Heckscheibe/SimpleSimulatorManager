@@ -460,7 +460,7 @@ public final class SimulatorCleanupService: SimulatorCleanupServing {
                 name: devicePlist.name,
                 runtimeIdentifier: devicePlist.runtime,
                 deviceTypeIdentifier: devicePlist.deviceType,
-                lastBootedAt: devicePlist.lastBootedAt ?? devicePlist.lastUsedAt
+                lastBootedAt: devicePlist.lastBootedAt
             )
 
             return SimulatorDirectoryRecord(
@@ -607,7 +607,17 @@ private struct CleanupDevicePlist: DecodableURLContainer {
     let runtime: String
     let deviceType: String
     let lastBootedAt: Date?
-    /// What newer Xcodes write in place of `lastBootedAt`.
-    let lastUsedAt: Date?
     var url: URL?
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+
+        udid = try container.decodeIfPresent(String.self, forKey: .udid)
+        name = try container.decode(String.self, forKey: .name)
+        runtime = try container.decode(String.self, forKey: .runtime)
+        deviceType = try container.decode(String.self, forKey: .deviceType)
+        // Newer Xcodes write the time of the last boot as `lastUsedAt`.
+        lastBootedAt = container.decodeDateIfUsable(forKey: .lastBootedAt)
+            ?? container.decodeDateIfUsable(forKey: .lastUsedAt)
+    }
 }

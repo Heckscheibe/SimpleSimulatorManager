@@ -60,8 +60,8 @@ public class Device: ObservableObject, DecodableURLContainer {
         udid = try container.decode(String.self, forKey: .udid)
         name = try container.decode(String.self, forKey: .name)
         // Newer Xcodes write the time of the last boot as `lastUsedAt`.
-        lastBootedAt = try container.decodeIfPresent(Date.self, forKey: .lastBootedAt)
-            ?? container.decodeIfPresent(Date.self, forKey: .lastUsedAt)
+        lastBootedAt = container.decodeDateIfUsable(forKey: .lastBootedAt)
+            ?? container.decodeDateIfUsable(forKey: .lastUsedAt)
         let runtime = try container.decode(String.self, forKey: .runtime)
         let deviceType = try container.decode(String.self, forKey: .deviceType)
         state = try container.decode(DeviceState.self, forKey: .state)
