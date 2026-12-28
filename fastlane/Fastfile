@@ -22,6 +22,8 @@ ZIP_NAME = "SimulatorManager"
 APP_IDENTIFIER = "com.nicolashiller.SimpleSimulatorManager"
 # Keep in sync with fastlane/Matchfile's type(...), same reason as APP_IDENTIFIER above.
 MATCH_TYPE = "developer_id"
+# Keep in sync with fastlane/Matchfile's team_id(...), same reason as APP_IDENTIFIER above.
+TEAM_ID = "C26VF67R9C"
 PROJECT_ROOT = File.expand_path("..", __dir__)
 BUILD_DIR = File.join(PROJECT_ROOT, "build")
 RELEASE_DIR = File.join(PROJECT_ROOT, "release")
@@ -373,6 +375,9 @@ platform :mac do
       configuration: "Release",
       export_method: "developer-id",
       codesigning_identity: certificate_name,
+      # The identity above applies to package targets too, and some build resource bundles
+      # (swift-crypto's, via the MCP SDK) that have no team and default to automatic signing.
+      xcargs: "DEVELOPMENT_TEAM=#{TEAM_ID} CODE_SIGN_STYLE=Manual",
       export_options: {
         signingStyle: "manual",
         provisioningProfiles: {
