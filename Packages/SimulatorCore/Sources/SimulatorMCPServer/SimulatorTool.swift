@@ -107,7 +107,7 @@ public enum SimulatorTool: String, CaseIterable, Sendable {
     }
 
     public var definition: Tool {
-        Tool(name: rawValue, title: annotations.title, description: description, inputSchema: inputSchema, annotations: annotations)
+        Tool(name: rawValue, description: description, inputSchema: inputSchema, title: annotations.title, annotations: annotations)
     }
 }
 
