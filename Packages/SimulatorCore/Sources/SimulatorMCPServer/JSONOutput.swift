@@ -6,12 +6,13 @@
 import Foundation
 import MCP
 
-/// Encodes tool results the same way everywhere: ISO 8601 dates, stable key order, unescaped paths.
+/// Encodes tool results the same way everywhere: ISO 8601 dates, stable key order, unescaped paths,
+/// and no pretty printing, which would only add to what an agent has to read.
 enum JSONOutput {
     static func encoder() -> JSONEncoder {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         return encoder
     }
 

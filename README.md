@@ -223,6 +223,11 @@ flags, set per agent in its MCP config, opt into more:
 | `list_snapshots` | always (read-only) |
 | `capture_snapshot`, `diff_snapshot`, `restore_snapshot`, `delete_snapshot` | with `--allow-snapshots` |
 
+Results are kept short enough for an agent to read. Apps and app groups list their first ten
+UserDefaults domains and count the rest (`list_apps` and `list_app_groups` take `max_domains` and
+`domain_filter`), `list_devices` filters by `name`, `platform` and `state`, and `read_user_defaults`
+refuses to return every domain at once when that is over 100,000 characters.
+
 > **Privacy:** `read_user_defaults` hands an app's preferences to the agent, and from there possibly
 > to a model provider. UserDefaults often hold tokens, user identifiers or other personal data, so
 > enable it only for agents you trust with that data. Snapshots copy whatever the app stored,

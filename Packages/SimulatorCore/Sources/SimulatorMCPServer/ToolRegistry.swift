@@ -58,14 +58,17 @@ private extension ToolRegistry {
         case .listDevices:
             let platform = try arguments.optionalChoice(Argument.platform, from: SimulatorPlatform.allIdentifiers)
             let state = try arguments.optionalChoice(Argument.state, from: DeviceState.allIdentifiers)
+            let name = try arguments.optionalString(Argument.name)
             let devices = try await service.devices().filter { device in
                 (platform == nil || device.platform == platform) && (state == nil || device.state == state)
+                    && (name.map { device.name.localizedCaseInsensitiveContains($0) } ?? true)
             }
             return try JSONOutput.result(DeviceList(devices: devices))
 
         case .listApps:
             let udid = try arguments.requiredString(Argument.udid)
-            return try JSONOutput.result(AppList(udid: udid, apps: await service.apps(onDeviceWithUdid: udid)))
+            let domains = try domainSelection(from: arguments)
+            return try JSONOutput.result(AppList(udid: udid, apps: await service.apps(onDeviceWithUdid: udid, domains: domains)))
 
         case .findApp:
             let bundleIdentifier = try arguments.requiredString(Argument.bundleId)
@@ -79,7 +82,9 @@ private extension ToolRegistry {
 
         case .listAppGroups:
             let udid = try arguments.requiredString(Argument.udid)
-            return try JSONOutput.result(AppGroupList(udid: udid, appGroups: await service.appGroups(onDeviceWithUdid: udid)))
+            let domains = try domainSelection(from: arguments)
+            let appGroups = try await service.appGroups(onDeviceWithUdid: udid, domains: domains)
+            return try JSONOutput.result(AppGroupList(udid: udid, appGroups: appGroups))
 
         case .listRecentApps:
             let limit = try min(max(arguments.optionalInteger(Argument.limit) ?? RecentApps.maxCount, 1), RecentApps.maxCount)
@@ -128,6 +133,16 @@ private extension ToolRegistry {
             let id = try arguments.requiredString(Argument.snapshotId)
             return try JSONOutput.result(DeletedSnapshot(deleted: await service.deleteSnapshot(withId: id)))
         }
+    }
+
+    func domainSelection(from arguments: ToolArguments) throws -> DomainSelection {
+        let limit = try arguments.optionalInteger(Argument.maxDomains) ?? DomainSelection.defaultLimit
+        // Clamping would make a typo look like a request to list no domains at all.
+        guard limit >= 0 else {
+            throw ToolArgumentError(message: "Argument \(Argument.maxDomains) must be 0 or more.")
+        }
+
+        return try DomainSelection(limit: limit, filter: arguments.optionalString(Argument.domainFilter))
     }
 
     func captureSnapshot(with arguments: ToolArguments) async throws -> CallTool.Result {
