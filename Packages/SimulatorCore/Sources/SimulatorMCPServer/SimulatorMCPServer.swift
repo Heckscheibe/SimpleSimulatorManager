@@ -56,18 +56,16 @@ public enum SimulatorMCPServer {
     /// A server with the tool handlers registered, ready for `start(transport:)`.
     public static func makeServer(registry: ToolRegistry) async -> Server {
         let server = Server(
-            name: name,
-            version: version,
-            title: "Simple Simulator Manager",
+            info: Implementation(name: name, version: version, title: "Simple Simulator Manager"),
             instructions: instructions(for: registry.options),
             capabilities: .init(tools: .init(listChanged: false))
         )
 
-        await server.withMethodHandler(ListTools.self) { _ in
+        await server.setHandler(for: ListTools.self) { _, _ in
             ListTools.Result(tools: registry.tools)
         }
 
-        await server.withMethodHandler(CallTool.self) { parameters in
+        await server.setHandler(for: CallTool.self) { parameters, _ in
             await registry.call(parameters.name, arguments: parameters.arguments)
         }
 
