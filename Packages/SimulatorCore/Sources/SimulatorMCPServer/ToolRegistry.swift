@@ -136,8 +136,13 @@ private extension ToolRegistry {
     }
 
     func domainSelection(from arguments: ToolArguments) throws -> DomainSelection {
-        try DomainSelection(limit: arguments.optionalInteger(Argument.maxDomains) ?? DomainSelection.defaultLimit,
-                            filter: arguments.optionalString(Argument.domainFilter))
+        let limit = try arguments.optionalInteger(Argument.maxDomains) ?? DomainSelection.defaultLimit
+        // Clamping would make a typo look like a request to list no domains at all.
+        guard limit >= 0 else {
+            throw ToolArgumentError(message: "Argument \(Argument.maxDomains) must be 0 or more.")
+        }
+
+        return try DomainSelection(limit: limit, filter: arguments.optionalString(Argument.domainFilter))
     }
 
     func captureSnapshot(with arguments: ToolArguments) async throws -> CallTool.Result {

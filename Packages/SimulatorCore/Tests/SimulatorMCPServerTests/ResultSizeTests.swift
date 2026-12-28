@@ -59,6 +59,22 @@ struct ResultSizeTests {
         #expect((none["userDefaultsDomains"] as? [String])?.isEmpty == true)
     }
 
+    @Test("A negative max_domains is an error, zero is not", arguments: ["list_apps", "list_app_groups"])
+    func negativeMaxDomainsIsRefused(tool: String) async {
+        defer { simulators.remove() }
+
+        let registry = simulators.registry(.allFlags)
+        var arguments: [String: Value] = ["udid": .string(Sample.iPhoneUdid), "max_domains": -1]
+
+        let negative = await registry.call(tool, arguments: arguments)
+        #expect(negative.failed)
+        #expect(negative.text.contains("max_domains"))
+
+        arguments["max_domains"] = 0
+        let zero = await registry.call(tool, arguments: arguments)
+        #expect(!zero.failed)
+    }
+
     @Test("Every domain together is refused when too large, one domain is not")
     func largeExportIsRefused() async {
         defer { simulators.remove() }
