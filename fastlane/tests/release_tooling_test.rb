@@ -2,8 +2,11 @@
 
 # Run with: ruby fastlane/tests/release_tooling_test.rb
 require "minitest/autorun"
+require "tmpdir"
+require "fileutils"
 require_relative "../release_notes"
 require_relative "../appcast"
+require_relative "../version_bump"
 
 class ReleaseNotesHtmlTest < Minitest::Test
   NOTES = <<~MD
@@ -76,6 +79,101 @@ class ReleaseNotesInternalTest < Minitest::Test
 
   def test_internal_pull_requests_need_no_summary
     assert_empty ReleaseNotes.problems(generated, classification)
+  end
+end
+
+class ReleaseNotesPromptTest < Minitest::Test
+  def test_the_filing_does_not_decide_the_category
+    prompt = ReleaseNotes.build_prompt([{ "number" => 1, "title" => "Add search", "body" => "", "labels" => [] }])
+
+    assert_includes prompt, "Judge by what the user gets, not by how the pull request was filed"
+  end
+end
+
+class VersionBumpTest < Minitest::Test
+  def setup
+    @dir = Dir.mktmpdir("version-bump")
+    @remote = File.join(@dir, "remote.git")
+    @root = File.join(@dir, "checkout")
+    system("git", "init", "-q", "--bare", "-b", "main", @remote, exception: true)
+    system("git", "clone", "-q", @remote, @root, exception: true, err: File::NULL)
+    git("config", "user.email", "test@example.com")
+    git("config", "user.name", "Test")
+    git("config", "commit.gpgsign", "false")
+    write_version("1.0.0")
+    write("README.md", "readme")
+    git("add", ".")
+    git("commit", "-q", "-m", "Initial")
+    git("push", "-q", "origin", "HEAD:main")
+  end
+
+  def teardown = FileUtils.remove_entry(@dir)
+
+  def git(*args) = VersionBump.git(@root, *args)
+
+  def write(path, contents)
+    file = File.join(@root, path)
+    FileUtils.mkdir_p(File.dirname(file))
+    File.write(file, contents)
+  end
+
+  def write_version(version)
+    VersionBump::FILES.each { |file| write(file, "MARKETING_VERSION = #{version};\n") }
+  end
+
+  def head = git("rev-parse", "HEAD")
+
+  def remote_head = VersionBump.git(@remote, "rev-parse", "main")
+
+  def test_commits_and_pushes_only_the_version_files
+    write_version("1.1.0")
+    write("README.md", "unrelated edit")
+    git("add", "README.md")
+
+    assert VersionBump.due?(@root, version: "1.1.0", target: head)
+    sha = VersionBump.commit_and_push(@root, "1.1.0")
+
+    assert_equal sha, remote_head
+    assert_equal VersionBump::FILES.sort, git("show", "--format=", "--name-only", sha).split("\n").sort
+    assert_equal "M  README.md", git("status", "--porcelain")
+  end
+
+  def test_nothing_is_due_without_a_bump
+    refute VersionBump.due?(@root, version: "1.0.0", target: head)
+  end
+
+  def test_nothing_is_due_for_another_version_or_target
+    write_version("1.1.0")
+
+    refute VersionBump.due?(@root, version: "1.2.0", target: head)
+    refute VersionBump.due?(@root, version: "1.1.0", target: "0" * 40)
+  end
+
+  def test_ready_only_with_clean_version_files
+    VersionBump.ensure_ready(@root)
+    write_version("1.1.0")
+
+    assert_raises(VersionBump::Error) { VersionBump.ensure_ready(@root) }
+  end
+
+  def test_not_ready_on_a_detached_head
+    git("checkout", "-q", "--detach")
+
+    assert_raises(VersionBump::Error) { VersionBump.ensure_ready(@root) }
+  end
+
+  def test_not_ready_and_not_pushed_when_the_branch_is_behind
+    git("commit", "-q", "--allow-empty", "-m", "Merged elsewhere")
+    git("push", "-q", "origin", "HEAD:main")
+    git("reset", "-q", "--hard", "HEAD~1")
+    ahead = remote_head
+
+    assert_raises(VersionBump::Error) { VersionBump.ensure_ready(@root) }
+    write_version("1.1.0")
+    error = assert_raises(VersionBump::Error) { VersionBump.commit_and_push(@root, "1.1.0") }
+
+    assert_includes error.message, "release/1.1.0"
+    assert_equal ahead, remote_head
   end
 end
 
